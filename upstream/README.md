@@ -1,6 +1,6 @@
 # Document versions for Irys
 
-A patch for [`@iqidis/blackboard-mcp`](https://github.com/dl1683/irys-stateful-swarms/tree/main/packages/blackboard-mcp) 0.2.4 (commit `df49048`). It is meant as a pull request to Irys and **has not been submitted**.
+A patch for [`@iqidis/blackboard-mcp`](https://github.com/dl1683/irys-stateful-swarms/tree/main/packages/blackboard-mcp) 0.2.4 (commit `df49048`). It is open as [pull request #51](https://github.com/dl1683/irys-stateful-swarms/pull/51) and **has not been accepted yet**.
 
 ```sh
 ./upstream/build.sh    # fetches Irys, applies the patch, builds it and runs its tests

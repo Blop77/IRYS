@@ -38,7 +38,7 @@ There are no model calls. The same two files always give the same result.
 
 ### The same check inside Irys
 
-[`upstream/`](upstream) adds this to Irys itself as two tools, `bb_add_document_version` and `bb_stale_findings`, so any agent can use it on contracts, filings or policies. It is written as a pull request and has not been submitted yet.
+[`upstream/`](upstream) adds this to Irys itself as two tools, `bb_add_document_version` and `bb_stale_findings`, so any agent can use it on contracts, filings or policies. It is open as [pull request #51](https://github.com/dl1683/irys-stateful-swarms/pull/51) and has not been accepted yet.
 
 ## Results
 
