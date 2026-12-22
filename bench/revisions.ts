@@ -6,7 +6,7 @@
 // without a "first_run" were added for it.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
-import { TOPICS, addDocument, addEntry, applyNewVersion, createBoard, detectVersionOf, parseDoc, savePolicy, sliceText } from "../packages/core/src/index.ts";
+import { Matcher, TOPICS, addDocument, addEntry, applyNewVersion, createBoard, detectVersionOf, parseDoc, savePolicy, sliceText } from "../packages/core/src/index.ts";
 import { loadText, sources, type Source } from "./docs.ts";
 
 interface Label { pair: string; topic: string; clause: string; truth: "outdated" | "unchanged" | "arguable"; why?: string; first_run?: string }
@@ -18,6 +18,8 @@ const flat = (s: string) => s.replace(/\s+/g, " ").toLowerCase();
 type Row = Label & { now: string; search: boolean };
 const rows: Row[] = [];
 const today: Row[] = [];
+/** Every judged clause, checked by the matcher alone. This is the code in the Irys patch. */
+const alone: Row[] = [];
 const unjudged: string[] = [];
 for (const [a, b] of data.pairs) {
   const bb = createBoard("renewal", "bench");
@@ -31,6 +33,11 @@ for (const [a, b] of data.pairs) {
     addEntry(bb, { type: "observation", label: TOPICS.find((t) => t.id === l.topic)!.label, content: clause, tags: [`topic:${l.topic}`], source: { document: doc.id, section: "", evidence: clause } });
   }
   const next = flat(text.get(b)!);
+  const matcher = new Matcher(parsed, parseDoc(text.get(b)!));
+  for (const l of data.labels) {
+    const clause = l.pair === `${a} > ${b}` && clauses.get(l.clause);
+    if (clause) alone.push({ ...l, now: matcher.check(clause).verdict, search: !next.includes(flat(clause)) });
+  }
   const picked = createBoard("renewal", "today");
   savePolicy(picked, a, text.get(a)!);
   for (const [board, out] of [[bb, rows], [picked, today]] as const) for (const f of applyNewVersion(board, "doc_1", b, text.get(b)!).findings) {
@@ -73,5 +80,11 @@ md += `| StillCovered, now | ${count("outdated", (r) => flagged(r.now), today)} 
 md += `| Exact quote search | ${count("outdated", (r) => r.search, today)} | ${count("unchanged", (r) => r.search, today)} |\n`;
 md += `\n${today.filter((r) => r.truth === "arguable").length} more could be argued either way.\n\n| Policy | Answer | Judged | Now | What changed |\n|---|---|---|---|---|\n`;
 for (const r of today.filter((x) => (x.truth === "outdated") !== flagged(x.now) && x.truth !== "arguable")) md += `| ${r.pair} | ${r.topic} | ${r.truth} | ${r.now} | ${r.why ?? ""} |\n`;
+md += "\n### The matcher alone, as used in the Irys patch\n\nAll judged clauses, with none of the insurance rules. Fixes were made after seeing some of these.\n\n| System | Outdated answers caught | False alarms |\n|---|---|---|\n";
+md += `| Matcher | ${count("outdated", (r) => flagged(r.now), alone)} | ${count("unchanged", (r) => flagged(r.now), alone)} |\n`;
+md += `| Exact quote search | ${count("outdated", (r) => r.search, alone)} | ${count("unchanged", (r) => r.search, alone)} |\n`;
+const replaced = alone.filter((r) => r.now === "changed");
+const of = (t: string) => replaced.filter((r) => r.truth === t).length;
+md += `\nMarked as changed, which replaces the finding: ${replaced.length}. Outdated: ${of("outdated")}, arguable: ${of("arguable")}, wrong: ${of("unchanged")}.\n`;
 console.log(md);
 writeFileSync(new URL("revisions.md", import.meta.url), md);

@@ -59,3 +59,14 @@ The finder was tuned on these policies, so this is a check for mistakes, not a f
 | star-optima-2425 > star-optima-2526 | cataract | unchanged | review |  |
 | national-senior-1920 > national-senior-2425 | ped | unchanged | review |  |
 | national-senior-1920 > national-senior-2425 | grace | unchanged | review |  |
+
+### The matcher alone, as used in the Irys patch
+
+All judged clauses, with none of the insurance rules. Fixes were made after seeing some of these.
+
+| System | Outdated answers caught | False alarms |
+|---|---|---|
+| Matcher | 19 of 20 (95.0%) | 4 of 87 (4.6%) |
+| Exact quote search | 20 of 20 (100.0%) | 32 of 87 (36.8%) |
+
+Marked as changed, which replaces the finding: 9. Outdated: 8, arguable: 1, wrong: 0.
