@@ -105,6 +105,8 @@ function show(link: VersionLink | null) {
     ...holds.map((f) => line(f.entry.label, f.seeTable ? "amounts are in a table we did not compare" : f.verdict === "reworded" ? "reworded, same terms" : "", (f.new ?? f.old).text)));
   $("added-box").hidden = !report.additions.length;
   $("added").replaceChildren(...report.additions.map((a) => line(a.topic.label, "", a.clause)));
+  $("missing-box").hidden = !report.missing.length;
+  $("missing").textContent = report.missing.map((t) => t.label).join(", ");
   $("questions").replaceChildren(...report.questions.map((q) => h("li", {}, q)));
   $("questions").parentElement!.hidden = !report.questions.length;
 

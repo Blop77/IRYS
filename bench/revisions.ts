@@ -1,10 +1,10 @@
 // npm run bench:real
 // Real revisions of real policies. Every saved answer was judged by reading both wordings,
 // before looking at the tool's verdict. "first_run" is what the tool said the first time
-// it saw these documents; "now" is what the current code says.
+// it saw these documents; "now" is what the current code says about the same clauses.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
-import { addDocument, applyNewVersion, createBoard, detectVersionOf, savePolicy } from "../packages/core/src/index.ts";
+import { TOPICS, addDocument, addEntry, applyNewVersion, createBoard, detectVersionOf, parseDoc, sliceText } from "../packages/core/src/index.ts";
 import { loadText, sources, type Source } from "./docs.ts";
 
 interface Label { pair: string; topic: string; clause: string; truth: "outdated" | "unchanged" | "arguable"; why?: string; first_run: string }
@@ -17,13 +17,20 @@ const rows: Array<Label & { now: string; search: boolean }> = [];
 const unjudged: string[] = [];
 for (const [a, b] of data.pairs) {
   const bb = createBoard("renewal", "bench");
-  savePolicy(bb, a, text.get(a)!);
+  const doc = addDocument(bb, a, text.get(a)!, "fully_read");
+  const wanted = data.labels.filter((l) => l.pair === `${a} > ${b}`);
+  const parsed = parseDoc(doc.text);
+  const clauses = new Map(parsed.segments.map((s) => sliceText(parsed, s)).map((c) => [createHash("sha256").update(c).digest("hex").slice(0, 12), c]));
+  for (const l of wanted) {
+    const clause = clauses.get(l.clause);
+    if (!clause) { unjudged.push(`${l.pair}: ${l.topic}`); continue; }
+    addEntry(bb, { type: "observation", label: TOPICS.find((t) => t.id === l.topic)!.label, content: clause, tags: [`topic:${l.topic}`], source: { document: doc.id, section: "", evidence: clause } });
+  }
   const next = flat(text.get(b)!);
   for (const f of applyNewVersion(bb, "doc_1", b, text.get(b)!).findings) {
     const clause = createHash("sha256").update(f.old.text).digest("hex").slice(0, 12);
     const label = data.labels.find((l) => l.pair === `${a} > ${b}` && l.topic === f.topic?.id && l.clause === clause);
     if (label) rows.push({ ...label, now: f.verdict, search: !next.includes(flat(f.old.text)) });
-    else unjudged.push(`${a} > ${b}: ${f.topic?.id}`);
   }
 }
 
@@ -50,7 +57,7 @@ for (const [name, test] of [["StillCovered, first run", (r) => flagged(r.first_r
   md += `| ${name} | ${count("outdated", test)} | ${count("unchanged", test)} |\n`;
 md += `\n${rows.filter((r) => r.truth === "arguable").length} more answers could be argued either way and are not counted.\n`;
 md += `\nVersions of one product linked: ${linked} of ${same}. Different products wrongly linked: ${wrong} of ${different}.${mistakes.length ? ` ${mistakes.join("; ")}.` : ""}\n`;
-if (unjudged.length) md += `\nNot judged yet, because the saved clause differs from the one that was read: ${unjudged.join("; ")}.\n`;
+if (unjudged.length) md += `\nJudged clauses that could not be found again: ${unjudged.join("; ")}.\n`;
 md += "\n| Policy | Answer | Judged | First run | Now | What changed |\n|---|---|---|---|---|---|\n";
 for (const r of rows.filter((x) => x.truth !== "unchanged" || flagged(x.now) || flagged(x.first_run))) md += `| ${r.pair} | ${r.topic} | ${r.truth} | ${r.first_run} | ${r.now} | ${r.why ?? ""} |\n`;
 console.log(md);

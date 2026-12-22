@@ -54,11 +54,29 @@ Searching for the quote misses nothing, because any change in wording trips it. 
 - 7 more answers could be argued either way and are not counted.
 - The one miss: an ambulance limit moved from "Base Sum Insured" to "Sum Insured".
 - Most catches are "check this" rather than "changed". Of 8 answers marked as changed, 6 were outdated, 1 was wrong and 1 was arguable.
-- At least 8 of the 83 saved clauses did not really answer their question, such as a list of non-covered items saved under room rent. Choosing the right clause is the weakest step today.
+- At least 8 of the 83 saved clauses did not really answer their question, such as a list of non-covered items saved under room rent. That led to the new clause finder below. This table still uses the clauses that were judged.
 - **The judging was done by an AI assistant (Claude), which also helped write the code.** It has not been checked by an insurance expert. Every judgement and its reason is in [bench/revisions.json](bench/revisions.json).
 - Fixes made after the first run removed one false alarm and corrected how versions are linked. The first-run numbers above do not include them. See [bench/revisions.md](bench/revisions.md).
 
 `npm run bench:real` downloads the policies and repeats the comparison. Some are copies hosted by brokers. The UIN in each file identifies the version.
+
+### Does the saved clause answer the question?
+
+The first clause finder looked for a mention of the subject. The new one looks for an answer, and says nothing when it cannot find one. We locked its rules, then ran both on six policies neither had seen, with 15 questions each. The picks were mixed together and judged without showing which finder made them:
+
+| | Answers it | Partly | Wrong clause | Said nothing |
+|---|---|---|---|---|
+| Old finder | 44 | 7 | 22 | 17 |
+| **New finder** | **54** | 8 | **8** | 20 |
+
+- "Said nothing" is often a miss, because the policy may answer the question somewhere. The app lists those subjects so that you can look for them yourself.
+- An earlier round on five other policies went less well: 41 to 44 answers, and 16 to 10 wrong clauses. Those misses shaped the final rules. Both rounds are in [bench/answers.md](bench/answers.md).
+- Two of the six policies, from New India and Aditya Birla, share an insurer with that earlier round, so some of their standard wording was not new.
+- The new finder also lost 7 good answers that the old one had found, and gained 17.
+- Small fixes made after the locked run are not included in these numbers.
+- Claude did this judging too. Every judgement is in [bench/answers.json](bench/answers.json).
+
+`npm run bench:answers` downloads the policies and repeats the check.
 
 ### Simulated edits
 
@@ -79,7 +97,7 @@ Searching for the quote misses nothing, because any change in wording trips it. 
 ## Limits
 
 - Tables are not compared. When a clause points to one, the result says so.
-- It looks for 15 common subjects, so it can miss an answer you care about, and it sometimes saves a clause that is beside the point.
+- It looks for 15 common subjects, so it can miss an answer you care about, and it sometimes saves a clause that is beside the point. It lists the subjects it found no clear answer on.
 - Only co-payment and room rent get a rupee figure. When a clause has several rates or an unclear condition, it gives none.
 - Scanned PDFs have no text to read and are refused.
 
@@ -89,7 +107,7 @@ Searching for the quote misses nothing, because any change in wording trips it. 
 |---|---|
 | `packages/core` | Matching, version links, blackboard updates and the CLI |
 | `apps/web` | The web page |
-| `bench` | Both benchmarks, their sources and results |
+| `bench` | The three benchmarks, their sources and results |
 | `upstream` | The patch that adds document versions to Irys |
 | `data/synthetic` | The made-up sample policies |
 

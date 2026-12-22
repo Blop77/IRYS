@@ -44,6 +44,7 @@ for (const a of report.additions) console.log(`\nONLY FOUND THIS YEAR: ${a.topic
 if (report.extraCost) console.log(`\nTogether, on this example: ${rupees(Math.abs(report.extraCost))} ${report.extraCost > 0 ? "more" : "less"} out of your pocket.`);
 console.log();
 for (const f of report.findings) if (f.verdict === "holds" || f.verdict === "reworded") console.log(`${mark[f.verdict]}: ${f.entry.label}${f.seeTable ? " (the amounts are in a table, which is not compared)" : ""}`);
+if (report.missing.length) console.log(`\nNo clear answer found, so check these yourself: ${report.missing.map((t) => t.label).join(", ")}`);
 if (report.questions.length) console.log(`\nAsk the insurer:\n${report.questions.map((q) => `  - ${q}`).join("\n")}`);
 const c = convergence(bb);
 console.log(`\nBoard ${bb.id}: ${c.converged ? "converged" : `not converged (${c.blockers.join(", ")})`}`);

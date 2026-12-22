@@ -54,6 +54,8 @@ export interface RenewalReport {
   conclusions: StaleConclusion[];
   /** Topics the new policy covers that the old one did not */
   additions: NewClause[];
+  /** Subjects neither policy gave a clear answer on. Silence must not look like good news. */
+  missing: Topic[];
   questions: string[];
   /** Extra out-of-pocket cost of every priced change together, null when none has a price */
   extraCost: number | null;
@@ -136,8 +138,11 @@ export function applyNewVersion(bb: Blackboard, oldDocId: string, name: string, 
     return { topic: f.topic, clause: f.clause, page: f.page, entry };
   });
 
+  for (const a of additions) known.add(a.topic.id);
+  const missing = TOPICS.filter((t) => !known.has(t.id));
+
   const extra = extraCost(findings.filter((f) => f.impact).map((f) => ({ topic: f.topic!.id, old: f.old.text, new: f.new!.text })), bill);
   const versions = (bb.metadata.document_versions ??= {}) as Record<string, unknown>;
   versions[newDoc.id] = { version_of: oldDocId, checks: findings.map((f) => ({ entry_id: f.entry.id, verdict: f.verdict, reason: f.reason, old: f.old.text, new: f.new?.text ?? null })) };
-  return { oldDoc, newDoc, findings, conclusions, additions, questions: [...new Set(questions)], extraCost: extra };
+  return { oldDoc, newDoc, findings, conclusions, additions, missing, questions: [...new Set(questions)], extraCost: extra };
 }

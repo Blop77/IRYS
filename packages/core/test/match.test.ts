@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Matcher, TOPICS, addDocument, createBoard, detectVersionOf, downstream, findClause, parseDoc } from "../src/index.ts";
+import { Matcher, TOPICS, addDocument, applyNewVersion, createBoard, detectVersionOf, downstream, findClause, parseDoc, savePolicy } from "../src/index.ts";
 
 const pad = "This Agreement is governed by the laws of England and Wales.\n\nThe Borrower keeps proper books and records at its registered office.\n\n";
 const flagged = (a: string, b: string) => {
@@ -60,4 +60,25 @@ test("the product name beside the UIN decides which policies are versions of one
   assert.equal(link(restore, policy("Optima Secure", "HDFHLIP26058V082526")), false);
   // The insurer code changed when Max Bupa became Niva Bupa.
   assert.equal(link(policy("Senior First", "MAXHLIP21575V012021"), policy("Senior First", "NBHHLIP27053V022627")), true);
+});
+
+test("a clause is saved only when it answers the question", () => {
+  const pick = (id: string, text: string) => findClause(parseDoc(text), TOPICS.find((t) => t.id === id)!)?.clause ?? null;
+  // "downloading" is not a loading, and a definition or a list heading is not a room limit.
+  assert.equal(pick("loading", "Earn up to 30% discount at renewal by downloading the mobile app, whether or not you claim.\n"), null);
+  assert.equal(pick("room", "The expenses that are not covered or subsumed into room charges are placed as Annexure I.\n"), null);
+  // The rule beats its exception, and road beats air.
+  assert.match(pick("copay", "Co-payment will not apply to health check-up benefits.\n\nThis policy is subject to co-payment of 20% of each claim amount.\n")!, /20%/);
+  assert.match(pick("copay", "No co-payment applies to any claim under this policy.\n")!, /No co-payment/);
+  assert.match(pick("ambulance", "Air ambulance is covered up to Rs. 5,00,000 per year.\n\nRoad ambulance expenses are payable up to Rs. 2,000 per claim.\n")!, /^Road/);
+  // Different dashes, and a figure kept in the schedule.
+  assert.ok(pick("prehosp", "Pre \u2013 hospitalization expenses: We shall cover the number of days specified in the Policy Schedule immediately prior to admission.\n"));
+});
+
+test("subjects with no clear answer are reported, not hidden", () => {
+  const bb = createBoard("t", "x");
+  const text = "Co-payment: This policy is subject to co-payment of 20% of each claim amount.\n";
+  savePolicy(bb, "a", text);
+  const { missing } = applyNewVersion(bb, "doc_1", "b", text);
+  assert.ok(missing.some((t) => t.id === "cataract") && !missing.some((t) => t.id === "copay"));
 });
