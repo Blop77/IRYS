@@ -110,7 +110,7 @@ function show(link: VersionLink | null) {
   $("questions").replaceChildren(...report.questions.map((q) => h("li", {}, q)));
   $("questions").parentElement!.hidden = !report.questions.length;
 
-  // What the board would look like if the second policy were simply added, as Irys does today.
+  // What the board would look like if the second policy were simply added, as the Irys blackboard does today.
   const plain = createBoard("", "plain");
   savePolicy(plain, old.name, old.text, bill);
   const was = convergence(plain);

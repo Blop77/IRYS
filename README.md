@@ -22,11 +22,13 @@ node packages/core/src/cli.ts data/synthetic/parivar-care-2025.txt data/syntheti
 
 The CLI also reads PDFs. `--save <folder>` writes an Irys blackboard you can open with `@iqidis/blackboard-mcp`.
 
-## The gap in Irys
+## The gap in the Irys blackboard
 
 [Irys](https://github.com/dl1683/irys-stateful-swarms) gives AI agents a shared blackboard of findings. Add a policy and the finding "No co-payment", then add the new version of that policy with a 20% co-payment. In `@iqidis/blackboard-mcp` 0.2.4, `bb_convergence` still reports that the board has converged, and `bb_synthesis` still returns "No co-payment". `packages/core/test/irys.test.ts` reproduces this against the published server.
 
-Irys already has a `superseded` status, but an agent has to name the outdated entries itself. StillCovered? does that step:
+This is about the open-source blackboard. We have not tested the Irys app, which has its own document comparison.
+
+The blackboard already has a `superseded` status, but an agent has to name the outdated entries itself. StillCovered? does that step:
 
 1. **Links versions.** The IRDAI product number (UIN) changes at every revision, so it compares the product name printed beside it, and how many clauses the two documents share.
 2. **Re-checks every saved answer.** It finds each quoted clause in the new document, then compares amounts, durations, negations and conditions.
@@ -86,7 +88,7 @@ The first clause finder looked for a mention of the subject. The new one looks f
 |---|---|---|
 | **StillCovered?** | **1,062 of 1,066 (99.6%)** | 38 of 989 (3.8%) |
 | Searching for the exact quote | 940 of 1,066 (88.2%) | 404 of 989 (40.8%) |
-| Irys 0.2.4 on its own | 0 of 1,066 | 0 of 989 |
+| Irys blackboard 0.2.4 on its own | 0 of 1,066 | 0 of 989 |
 
 "Caught" means marked as changed or sent to a person to check. Full tables are in [bench/results.md](bench/results.md).
 
