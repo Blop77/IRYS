@@ -40,7 +40,7 @@ for (const v of ["changed", "review"] as const) {
   }
 }
 for (const c of report.conclusions) console.log(`\nWORK THIS OUT AGAIN: ${c.entry.content}\n  It relied on ${c.because}.`);
-for (const a of report.additions) console.log(`\nNEW THIS YEAR: ${a.topic.label}${at(a)}: ${a.clause}`);
+for (const a of report.additions) console.log(`\nONLY FOUND THIS YEAR: ${a.topic.label}${at(a)}: ${a.clause}`);
 if (report.extraCost) console.log(`\nTogether, on this example: ${rupees(Math.abs(report.extraCost))} ${report.extraCost > 0 ? "more" : "less"} out of your pocket.`);
 console.log();
 for (const f of report.findings) if (f.verdict === "holds" || f.verdict === "reworded") console.log(`${mark[f.verdict]}: ${f.entry.label}${f.seeTable ? " (the amounts are in a table, which is not compared)" : ""}`);

@@ -323,7 +323,7 @@ index 0000000..04f7741
 +}
 diff --git a/packages/blackboard-mcp/src/match/facts.ts b/packages/blackboard-mcp/src/match/facts.ts
 new file mode 100644
-index 0000000..e80debb
+index 0000000..eae33d5
 --- /dev/null
 +++ b/packages/blackboard-mcp/src/match/facts.ts
 @@ -0,0 +1,71 @@
@@ -337,7 +337,7 @@ index 0000000..e80debb
 +// "monthly" and "per month" are the same condition
 +const EVERY: Record<string, string> = { daily: "day", weekly: "week", monthly: "month", quarterly: "quarter", annual: "year" };
 +const PERIODS = new Set(["day", "week", "month", "quarter", "year"]);
-+const REFERENCE = new Set(["section", "clause", "excl", "code", "item", "annexure", "note", "page", "table"]);
++const REFERENCE = new Set(["section", "clause", "definition", "excl", "code", "item", "annexure", "note", "page", "table"]);
 +const TO_MONTHS: Record<string, number> = { year: 12, month: 1 };
 +
 +export interface Facts {

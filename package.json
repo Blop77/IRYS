@@ -14,6 +14,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test \"packages/*/test/*.test.ts\"",
     "bench": "node bench/run.ts",
+    "bench:real": "node bench/revisions.ts",
     "dev": "npm run dev -w @stillcovered/web",
     "build": "npm run build -w @stillcovered/web"
   },

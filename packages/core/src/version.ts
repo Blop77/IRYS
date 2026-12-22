@@ -17,6 +17,26 @@ export function findUin(text: string): Uin | null {
   return m ? { full, insurer: m[1]!, line: m[2]!, version: Number(m[3]), year: `20${m[4]!.slice(0, 2)}-${m[4]!.slice(2)}` } : null;
 }
 
+const GENERIC = new Set("the a of uin no unique identification number product name policy policies wording wordings insurance health plan page new my star allied company limited ltd".split(" "));
+
+/**
+ * Product names printed next to the UIN, as in "UIN: Optima Restore - HDFHLIP25012V082425".
+ * Each is reduced to its last two distinctive words, which is what tells an insurer's
+ * products apart. A UIN can also follow unrelated text, so all candidates are kept.
+ */
+export function findProducts(text: string): Set<string> {
+  const flat = text.replace(/\s+/g, " ");
+  const names = new Set<string>();
+  for (const m of flat.matchAll(/\b[A-Z]{6,7}\d{5}V\d{6}(?!\d)/g)) {
+    const words = flat.slice(Math.max(0, m.index - 90), m.index).toLowerCase().match(/\p{L}[\p{L}\d]*|\d+(?:\.\d+)?/gu) ?? [];
+    const name = words.slice(1).filter((w) => !GENERIC.has(w)).slice(-2);
+    // "... premium received 2 of 11 Unique Identification No": a page number, not a name
+    if (name.some((w) => /^\d+$/.test(w))) continue;
+    if (name.length === 2) names.add(name.join(" "));
+  }
+  return names;
+}
+
 /** Share of the old document's clauses that appear word for word in the new one. */
 export function clauseOverlap(a: ParsedDoc, b: ParsedDoc): number {
   const join = (d: ParsedDoc, from: number, to: number) => d.tokens.slice(from, to).map((t) => t.t).join(" ");
@@ -45,11 +65,19 @@ const SAME_PRODUCT = 0.5;
 export function detectVersionOf(bb: Blackboard, name: string, text: string): VersionLink | null {
   const next = parseDoc(text);
   const uin = findUin(text);
+  const newNames = findProducts(text);
   let best: VersionLink | null = null;
   for (const doc of bb.documents) {
     const prev = parseDoc(doc.text);
     const overlap = Math.min(clauseOverlap(prev, next), clauseOverlap(next, prev));
     const old = findUin(doc.text);
+    const names = findProducts(doc.text);
+    if (names.size && newNames.size) {
+      // Names settle it either way: one insurer's products can share over half their text.
+      const same = [...names].find((n) => newNames.has(n));
+      if (same && overlap >= 0.1 && (!best || overlap > best.overlap)) best = { doc_id: doc.id, overlap, reason: `Both are “${same.replace(/(^| )\p{Ll}/gu, (c) => c.toUpperCase())}”, and at least ${Math.round(overlap * 100)}% of the clauses are word for word the same` };
+      continue;
+    }
     if (old && uin && (old.insurer !== uin.insurer || old.line !== uin.line)) continue;
     const pct = Math.round(overlap * 100);
     let reason = "";

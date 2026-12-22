@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { pdfToText, type PdfDocument } from "../packages/core/src/index.ts";
 
-export interface Source { id: string; split: "tuning" | "held-out"; title: string; url: string; sha256: string }
+export interface Source { id: string; split?: "tuning" | "held-out"; title: string; url: string; sha256: string }
 
 const RAW = new URL("../data/raw/", import.meta.url);
 export const sources: Source[] = JSON.parse(readFileSync(new URL("sources.json", import.meta.url), "utf8"));

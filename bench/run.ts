@@ -76,7 +76,7 @@ async function runPolicy(src: Source): Promise<Row[]> {
     for (const p of planned) {
       const { verdict } = matcher.check(p.quote);
       rows.push({
-        split: src.split, doc: src.id, edit: p.edit.name, changesTerms: p.edit.changesTerms, quote: p.quote, edited: p.edited.replace(/\s+/g, " ").trim(), verdict,
+        split: src.split!, doc: src.id, edit: p.edit.name, changesTerms: p.edit.changesTerms, quote: p.quote, edited: p.edited.replace(/\s+/g, " ").trim(), verdict,
         flagged: {
           StillCovered: verdict === "changed" || verdict === "review",
           "Exact quote search": !flat.includes(p.quote.replace(/\s+/g, " ").toLowerCase()),

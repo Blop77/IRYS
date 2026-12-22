@@ -8,7 +8,7 @@ const SCOPE = new Set(["all", "any", "only", "except", "unless", "network", "eac
 // "monthly" and "per month" are the same condition
 const EVERY: Record<string, string> = { daily: "day", weekly: "week", monthly: "month", quarterly: "quarter", annual: "year" };
 const PERIODS = new Set(["day", "week", "month", "quarter", "year"]);
-const REFERENCE = new Set(["section", "clause", "excl", "code", "item", "annexure", "note", "page", "table"]);
+const REFERENCE = new Set(["section", "clause", "definition", "excl", "code", "item", "annexure", "note", "page", "table"]);
 const TO_MONTHS: Record<string, number> = { year: 12, month: 1 };
 
 export interface Facts {

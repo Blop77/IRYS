@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Matcher, TOPICS, downstream, findClause, parseDoc } from "../src/index.ts";
+import { Matcher, TOPICS, addDocument, createBoard, detectVersionOf, downstream, findClause, parseDoc } from "../src/index.ts";
 
 const pad = "This Agreement is governed by the laws of England and Wales.\n\nThe Borrower keeps proper books and records at its registered office.\n\n";
 const flagged = (a: string, b: string) => {
@@ -45,4 +45,19 @@ test("conclusions are followed through other conclusions, whichever way they are
   const forward = [e("fact", "observation", ["sum"]), e("sum", "calculation", ["plan"]), e("plan", "strategy")];
   assert.deepEqual([...downstream(forward, ["fact"])], [["sum", "fact"], ["plan", "sum"]]);
   assert.deepEqual([...downstream(back, ["plan"])], []);
+});
+
+test("the product name beside the UIN decides which policies are versions of one another", () => {
+  const shared = Array.from({ length: 8 }, (_, i) => `The Company shall pay the standard benefit number ${i + 20} to every insured person named here.\n`).join("");
+  const policy = (name: string, uin: string) => `${shared}UIN: ${name} - ${uin}\nPremium received by the office 2 of 11 Unique Identification No.: ${uin}\n`;
+  const link = (a: string, b: string) => {
+    const bb = createBoard("t", "x");
+    addDocument(bb, "a", a);
+    return detectVersionOf(bb, "b", b) !== null;
+  };
+  const restore = policy("Optima Restore", "HDFHLIP25012V082425");
+  assert.equal(link(restore, policy("Optima Restore", "HDFHLIP26055V102526")), true);
+  assert.equal(link(restore, policy("Optima Secure", "HDFHLIP26058V082526")), false);
+  // The insurer code changed when Max Bupa became Niva Bupa.
+  assert.equal(link(policy("Senior First", "MAXHLIP21575V012021"), policy("Senior First", "NBHHLIP27053V022627")), true);
 });
