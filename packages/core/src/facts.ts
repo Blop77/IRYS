@@ -1,10 +1,13 @@
-import type { Token } from "./text.ts";
+import { isCurrency, type Token } from "./text.ts";
 
 // The parts of a clause that change what someone is paid: amounts, durations,
 // percentages, negations and scope words. Wording can change freely around them.
 
 const NEGATORS = new Set(["no", "not", "without", "excluded", "never", "waived", "neither"]);
-const SCOPE = new Set(["all", "any", "only", "except", "unless", "network", "each", "every", "provided"]);
+const SCOPE = new Set(["all", "any", "only", "except", "unless", "network", "each", "every", "provided", "may"]);
+// "monthly" and "per month" are the same condition
+const EVERY: Record<string, string> = { daily: "day", weekly: "week", monthly: "month", quarterly: "quarter", annual: "year" };
+const PERIODS = new Set(["day", "week", "month", "quarter", "year"]);
 const REFERENCE = new Set(["section", "clause", "excl", "code", "item", "annexure", "note", "page", "table"]);
 const TO_MONTHS: Record<string, number> = { year: 12, month: 1 };
 
@@ -33,7 +36,9 @@ export function factsOf(tokens: Token[]): Facts {
         const isAge = near.some((x) => x === "age" || x === "aged" || x === "old");
         values.add(isAge ? `age ${n}` : `${n * TO_MONTHS[unit]!} months`);
       } else if (unit === "day" || unit === "hour") values.add(`${n} ${unit}s`);
-      else if (prev === "rs" || n >= 1000) values.add(`₹${n}`);
+      else if (unit === "week") values.add(`${n * 7} days`);
+      else if (unit === "minute" || unit === "second") values.add(`${n} ${unit}s`);
+      else if (isCurrency(prev) || isCurrency(unit)) values.add(`${(isCurrency(prev) ? prev : unit).replace("rs", "₹")}${n}`);
       else if (prev === "age" || prev === "aged") values.add(`age ${n}`);
       else if (i > 0) values.add(`#${n}`); // a leading bare number is a list marker
       return;
@@ -46,8 +51,21 @@ export function factsOf(tokens: Token[]): Facts {
       negations++;
     }
     if (SCOPE.has(tk.t)) scope.add(tk.t);
+    const period = EVERY[tk.t] ?? (prev === "per" && PERIODS.has(tk.t) ? tk.t : null);
+    if (period) scope.add(`per ${period}`);
   });
   return { values, negations, scope };
 }
 
-export const minus = (a: Set<string>, b: Set<string>): string[] => [...a].filter((x) => !b.has(x));
+/** Revisions often drop or add the currency sign in a table, so "₹50000" equals a bare "#50000", but never "$50000". */
+function has(set: Set<string>, x: string): boolean {
+  if (set.has(x)) return true;
+  const n = x.slice(1);
+  if (!/^\d{4,}$/.test(n)) return false;
+  return x[0] === "#" ? ["₹", "$", "€", "£"].some((c) => set.has(c + n)) : set.has(`#${n}`);
+}
+
+export const minus = (a: Set<string>, b: Set<string>): string[] => [...a].filter((x) => !has(b, x));
+
+/** "₹50000" -> "₹50,000", "#5" -> "5" */
+export const showFact = (f: string): string => f.replace(/^#/, "").replace(/^([₹$€£])(\d+)$/, (_, c, n) => c + Number(n).toLocaleString(c === "₹" ? "en-IN" : "en-US"));

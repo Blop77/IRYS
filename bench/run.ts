@@ -3,13 +3,15 @@
 // answers are wrongly flagged? Compared with the published Irys server.
 // Each policy runs in its own process; the seeds and cases do not depend on the order.
 import { execFile } from "node:child_process";
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { promisify } from "node:util";
-import { Matcher, isTableText, parseDoc, factsOf, sliceText, tokenize } from "../packages/core/src/index.ts";
+import { Matcher, parseDoc, sliceText } from "../packages/core/src/index.ts";
 import { withIrys } from "../packages/core/src/irys.ts";
 import { loadText, sources, type Source } from "./docs.ts";
 import { EDITS } from "./edits.ts";
 
+/** Character ranges of the clauses that get edited. The text itself belongs to the insurers. */
+const clausesOf: Record<string, Array<[number, number]>> = JSON.parse(readFileSync(new URL("clauses.json", import.meta.url), "utf8"));
 const SEEDS = [1, 2, 3, 4, 5];
 const SYSTEMS = ["StillCovered", "Exact quote search", "Plain Irys 0.2.4"] as const;
 type System = (typeof SYSTEMS)[number];
@@ -30,17 +32,11 @@ async function runPolicy(src: Source): Promise<Row[]> {
   const rows: Row[] = [];
   const text = await loadText(src);
   const doc = parseDoc(text);
-  const key = (s: string) => tokenize(s).map((t) => t.t).join(" ");
-  const whole = key(text);
-  const clauses = doc.segments.filter((s) => {
-    const n = s.to - s.from;
-    const clause = sliceText(doc, s);
-    const facts = factsOf(doc.tokens.slice(s.from, s.to));
-    const raw = text.slice(doc.tokens[s.from]!.s, doc.tokens[s.to - 1]!.e);
-    const k = key(clause);
-    return n >= 10 && n <= 110 && !raw.includes("\f") && !isTableText(clause) && facts.values.size > 0 && facts.values.size <= 5
-      && !/@|www|http|\btel\b|phone|ombudsman|\bUIN\b/i.test(clause)
-      && whole.indexOf(k) === whole.lastIndexOf(k); // a second copy would make the right answer unclear
+  // Fixed positions, so that a change to the matcher cannot change its own test.
+  const clauses = clausesOf[src.id]!.map(([from, to]) => {
+    const inside = doc.tokens.filter((t) => t.s >= from && t.e <= to);
+    const first = doc.tokens.indexOf(inside[0]!);
+    return { from, to, quote: sliceText(doc, { from: first, to: first + inside.length }) };
   });
 
   for (const seed of SEEDS) {
@@ -48,9 +44,7 @@ async function runPolicy(src: Source): Promise<Row[]> {
     let out = "";
     let pos = 0;
     const planned: Array<{ quote: string; edited: string; edit: (typeof EDITS)[number] }> = [];
-    for (const s of clauses) {
-      const from = doc.tokens[s.from]!.s;
-      const to = doc.tokens[s.to - 1]!.e;
+    for (const { from, to, quote } of clauses) {
       const raw = text.slice(from, to);
       // Half of the edits change the terms, half do not.
       const kind = rand() < 0.5;
@@ -58,7 +52,7 @@ async function runPolicy(src: Source): Promise<Row[]> {
       const { edit, v } = options[Math.floor(rand() * options.length)]!;
       out += text.slice(pos, from) + v;
       pos = to;
-      planned.push({ quote: sliceText(doc, s), edited: v, edit });
+      planned.push({ quote, edited: v, edit });
     }
     out += text.slice(pos);
 

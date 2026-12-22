@@ -1,4 +1,5 @@
-import { addDocument, addEntry, addSignal, downstream, type Blackboard, type BoardDocument, type Entry } from "./board.ts";
+import { addDocument, addEntry, addSignal, type Blackboard, type BoardDocument, type Entry } from "./board.ts";
+import { downstream } from "./depend.ts";
 import { EXAMPLE_BILL, copayPercent, copayShare, extraCost, impactOf, rupees, type Bill, type Impact } from "./impact.ts";
 import { Matcher, type MatchResult } from "./match.ts";
 import { parseDoc } from "./text.ts";
@@ -115,7 +116,7 @@ export function applyNewVersion(bb: Blackboard, oldDocId: string, name: string, 
   });
 
   const byId = new Map(bb.entries.map((e) => [e.id, e]));
-  const conclusions = [...downstream(bb, stale)].flatMap(([id, via]): StaleConclusion[] => {
+  const conclusions = [...downstream(bb.entries, stale)].flatMap(([id, via]): StaleConclusion[] => {
     const entry = byId.get(id)!;
     if (entry.status !== "active") return [];
     entry.status = "disputed";
@@ -137,6 +138,6 @@ export function applyNewVersion(bb: Blackboard, oldDocId: string, name: string, 
 
   const extra = extraCost(findings.filter((f) => f.impact).map((f) => ({ topic: f.topic!.id, old: f.old.text, new: f.new!.text })), bill);
   const versions = (bb.metadata.document_versions ??= {}) as Record<string, unknown>;
-  versions[newDoc.id] = { version_of: oldDocId, checks: Object.fromEntries(findings.map((f) => [f.entry.id, f.verdict])) };
+  versions[newDoc.id] = { version_of: oldDocId, checks: findings.map((f) => ({ entry_id: f.entry.id, verdict: f.verdict, reason: f.reason, old: f.old.text, new: f.new?.text ?? null })) };
   return { oldDoc, newDoc, findings, conclusions, additions, questions: [...new Set(questions)], extraCost: extra };
 }

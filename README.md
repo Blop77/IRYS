@@ -32,13 +32,17 @@ Irys already has a `superseded` status, but an agent has to name the outdated en
 
 There are no model calls. The same two files always give the same result.
 
+### The same check inside Irys
+
+[`upstream/`](upstream) adds this to Irys itself as two tools, `bb_add_document_version` and `bb_stale_findings`, so any agent can use it on contracts, filings or policies. It is written as a pull request and has not been submitted yet.
+
 ## Results
 
 `npm run bench` takes real clauses from five published policy wordings and edits them in ways whose right answer is known. Three of the policies were never used for tuning:
 
 | Held-out policies | Outdated answers caught | False alarms |
 |---|---|---|
-| **StillCovered?** | **1,062 of 1,066 (99.6%)** | 37 of 989 (3.7%) |
+| **StillCovered?** | **1,062 of 1,066 (99.6%)** | 38 of 989 (3.8%) |
 | Searching for the exact quote | 940 of 1,066 (88.2%) | 404 of 989 (40.8%) |
 | Irys 0.2.4 on its own | 0 of 1,066 | 0 of 989 |
 
@@ -47,7 +51,7 @@ There are no model calls. The same two files always give the same result.
 Read these numbers with care:
 
 - The clauses are real, but **the edits are simulated**, and the same author wrote the edits and the matcher. Real revisions are messier.
-- The first run on the held-out policies scored 98.5% caught and 4.1% false alarms. One fix followed, based only on misses in the tuning policies.
+- The first run on the held-out policies scored 98.5% caught and 4.1% false alarms. One fix followed, based only on misses in the tuning policies. Support for other currencies and units came later and added one false alarm.
 - Clauses that appear twice in a policy are left out, because the right answer would be unclear.
 
 ### One real revision
@@ -71,6 +75,7 @@ On two published versions of Star Health's Senior Citizens Red Carpet policy (V.
 | `packages/core` | Matching, version links, blackboard updates and the CLI |
 | `apps/web` | The web page |
 | `bench` | Benchmark, sources and results |
+| `upstream` | The patch that adds document versions to Irys |
 | `data/synthetic` | The made-up sample policies |
 
 Insurers' PDFs are not in this repository. The benchmark downloads them and checks each file's hash.

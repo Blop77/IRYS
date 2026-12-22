@@ -27,9 +27,16 @@ const WORD_NUMBERS: Record<string, string> = {
 
 const ALIASES: Record<string, string> = {
   "%": "pct", percent: "pct", percentage: "pct", "₹": "rs", inr: "rs", rupees: "rs",
-  yrs: "year", yr: "year", years: "year", months: "month", days: "day", hrs: "hour", hr: "hour", hours: "hour",
+  usd: "$", dollar: "$", dollars: "$", eur: "€", euro: "€", euros: "€", gbp: "£", annum: "annual", annually: "annual", yearly: "annual",
+  yrs: "year", yr: "year", years: "year", months: "month", weeks: "week", days: "day", hrs: "hour", hr: "hour", hours: "hour",
   lakhs: "lakh", lac: "lakh", lacs: "lakh", crores: "crore", nil: "no", copay: "copayment", copayments: "copayment",
 };
+
+const SCALES: Record<string, number> = { thousand: 1e3, lakh: 1e5, million: 1e6, mn: 1e6, crore: 1e7, billion: 1e9, bn: 1e9, trillion: 1e12 };
+/** Only read as a scale when stuck to a currency amount, as in "$50M" */
+const SHORT_SCALES: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9 };
+
+export const isCurrency = (t: string | undefined): boolean => t === "rs" || t === "$" || t === "€" || t === "£";
 
 function normaliseWord(w: string): string {
   const alias = ALIASES[w] ?? WORD_NUMBERS[w];
@@ -61,7 +68,7 @@ function boilerplateRanges(text: string): Array<[number, number]> {
 }
 
 // A word broken over a line ("hospitali-\nsation") is read as one word.
-const TOKEN_RE = /\d[\d,]*(?:\.\d+)?|\p{L}+(?:-[ \t]*\n\s*\p{Ll}+)*|[%₹]/gu;
+const TOKEN_RE = /\d[\d,]*(?:\.\d+)?|\p{L}+(?:-[ \t]*\n\s*\p{Ll}+)*|[%₹$€£]/gu;
 
 export function tokenize(text: string): Token[] {
   const skip = boilerplateRanges(text);
@@ -84,9 +91,10 @@ export function tokenize(text: string): Token[] {
     // "No. 129" is a number label, not a negation.
     const t = raw === "no" && /^\s*\.?\s*:?\s*\d/.test(text.slice(e, e + 6)) ? "number" : normaliseWord(raw);
     const prev = out.at(-1);
-    // "5 lakh" -> 500000
-    if ((t === "lakh" || t === "crore") && prev && /^\d/.test(prev.t)) {
-      prev.t = String(Math.round(Number(prev.t) * (t === "lakh" ? 1e5 : 1e7)));
+    // "5 lakh" -> 500000, "$1.2 billion" -> 1200000000
+    const scale = SCALES[t] ?? (prev?.e === s && isCurrency(out.at(-2)?.t) ? SHORT_SCALES[t] : undefined);
+    if (scale && prev && /^\d/.test(prev.t)) {
+      prev.t = String(Math.round(Number(prev.t) * scale));
       prev.e = e;
       continue;
     }
@@ -110,6 +118,8 @@ export function tokenize(text: string): Token[] {
 const MARKER = /(?:^|\n|\f)\s*(?:[●•▪-]\s*|(?:\(?(?:[ivx]{1,5}|[a-z]|\d{1,2}(?:\.\d{1,2})*)[.)])\s*)(?=\S)/gi;
 const SENTENCE_END = /(?<!\b(?:Rs|No|Dr|viz|etc|e\.g|i\.e))[.;](?=\s+[A-Z(])/g;
 const BLANK = /\n\s*\n/g;
+/** A Markdown heading is a clause of its own, even with no blank line around it. */
+const HEADING = /^#{1,6}[ \t].*(?:\n|$)/gm;
 
 /** Rows of rupee figures, such as "5,00,000 21,500 2,75,000". */
 export function isTableText(line: string): boolean {
@@ -122,6 +132,7 @@ export function parseDoc(text: string): ParsedDoc {
   const tokens = tokenize(text);
   const cuts = new Set<number>();
   for (const re of [MARKER, SENTENCE_END, BLANK]) for (const m of text.matchAll(re)) cuts.add(m.index + (re === MARKER ? 0 : m[0].length));
+  for (const m of text.matchAll(HEADING)) cuts.add(m.index).add(m.index + m[0].length);
   // Keep flattened tables apart from the sentences they run into.
   let pos = 0;
   let wasTable = false;

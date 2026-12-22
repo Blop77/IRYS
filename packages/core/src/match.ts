@@ -1,4 +1,4 @@
-import { factsOf, minus, type Facts } from "./facts.ts";
+import { factsOf, minus, showFact, type Facts } from "./facts.ts";
 import { isTableText, pageOf, sliceText, tokenize, type ParsedDoc, type Segment, type Token } from "./text.ts";
 
 export type Verdict =
@@ -215,8 +215,8 @@ export class Matcher {
     const negationChanged = strict ? fa.negations !== fb.negations : fa.negations > 0 !== fb.negations > 0;
     const valuesChanged = removed.length + added.length > 0;
     const why = [
-      removed.length && `no longer says ${removed.join(", ")}`,
-      added.length && `now says ${added.join(", ")}`,
+      removed.length && `no longer says ${removed.map(showFact).join(", ")}`,
+      added.length && `now says ${added.map(showFact).join(", ")}`,
       negationChanged && (fb.negations > fa.negations ? "now contains a “not” or “no”" : "a “not” or “no” is gone"),
       scopeGone.length && `“${scopeGone.join("”, “")}” is gone`,
       scopeNew.length && `“${scopeNew.join("”, “")}” is new`,

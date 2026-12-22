@@ -2,7 +2,7 @@
 
 | System | Outdated answers caught | False alarms |
 |---|---|---|
-| StillCovered | 1062 of 1066 (99.6%) | 37 of 989 (3.7%) |
+| StillCovered | 1062 of 1066 (99.6%) | 38 of 989 (3.8%) |
 | Exact quote search | 940 of 1066 (88.2%) | 404 of 989 (40.8%) |
 | Plain Irys 0.2.4 | 0 of 1066 (0.0%) | 0 of 989 (0.0%) |
 
@@ -14,7 +14,7 @@
 | covered becomes not covered | yes | 17 of 17 (100.0%) |
 | co-payment condition added | yes | 441 of 441 (100.0%) |
 | clause removed | yes | 457 of 460 (99.3%) |
-| synonyms | no | 11 of 142 (7.7%) |
+| synonyms | no | 12 of 142 (8.5%) |
 | lines broken and hyphenated elsewhere | no | 6 of 286 (2.1%) |
 | months written as years | no | 4 of 16 (25.0%) |
 | polite lead-in added | no | 13 of 281 (4.6%) |

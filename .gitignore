@@ -6,3 +6,4 @@ dist/
 /data/raw/
 .env*
 bench/rows.json
+upstream/irys

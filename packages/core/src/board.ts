@@ -105,38 +105,3 @@ export function convergence(bb: Blackboard): { converged: boolean; blockers: str
 
 /** What bb_synthesis tells an agent it must include in the final answer. */
 export const mustInclude = (bb: Blackboard): Entry[] => bb.entries.filter((e) => e.status === "active" && e.confidence >= 0.6);
-
-/**
- * Entries that rest on `id`, directly.
- *
- * supports_entries means "this entry supports that one", so the target depends on
- * the holder. But an agent records its conclusion last and can only point back at
- * existing ids, so a conclusion often lists the observations it was drawn from. An
- * observation is grounded in a document and never rests on a conclusion, so that
- * link is read the other way round.
- */
-export function dependentsOf(bb: Blackboard, id: string): Entry[] {
-  const target = bb.entries.find((e) => e.id === id);
-  if (!target) return [];
-  const derived = (e: Entry) => e.type !== "observation";
-  return bb.entries.filter((e) => {
-    if (e.id === id || !derived(e)) return false;
-    return target.supports_entries.includes(e.id) || (!derived(target) && e.supports_entries.includes(id));
-  });
-}
-
-/** Everything downstream of `ids`, mapped to the entry that led to it. */
-export function downstream(bb: Blackboard, ids: string[]): Map<string, string> {
-  const via = new Map<string, string>();
-  const queue = [...ids];
-  const start = new Set(ids);
-  while (queue.length) {
-    const id = queue.shift()!;
-    for (const d of dependentsOf(bb, id)) {
-      if (via.has(d.id) || start.has(d.id)) continue;
-      via.set(d.id, id);
-      queue.push(d.id);
-    }
-  }
-  return via;
-}

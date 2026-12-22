@@ -15,9 +15,9 @@ export interface Irys {
   write(bb: Blackboard): void;
 }
 
-export async function withIrys<T>(run: (irys: Irys) => Promise<T>): Promise<T> {
+/** `server` defaults to the published package; pass a path to run another build. */
+export async function withIrys<T>(run: (irys: Irys) => Promise<T>, server = createRequire(import.meta.url).resolve("@iqidis/blackboard-mcp")): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), "stillcovered-"));
-  const server = createRequire(import.meta.url).resolve("@iqidis/blackboard-mcp");
   const child = spawn(process.execPath, [server], {
     cwd: dir, stdio: ["pipe", "pipe", "ignore"],
     env: { ...process.env, CLAUDE_PROJECT_DIR: dir, BLACKBOARD_MCP_OUTPUT: "json" },

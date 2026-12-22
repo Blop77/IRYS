@@ -1,4 +1,5 @@
 export * from "./board.ts";
+export * from "./depend.ts";
 export * from "./facts.ts";
 export * from "./impact.ts";
 export * from "./match.ts";

@@ -38,8 +38,8 @@ export interface VersionLink { doc_id: string; overlap: number; reason: string }
 
 // Overlap has to be high in both directions. Star Health's Red Carpet and Assure are
 // different products, yet 62% of Red Carpet's clauses appear in Assure, because both
-// carry the standard IRDAI text. The reverse is only 38%. Two real versions of Red
-// Carpet score 75% and 64%.
+// carry the standard IRDAI text. The reverse is only 37%. Two real versions of Red
+// Carpet score 72% and 61%.
 const SAME_PRODUCT = 0.5;
 
 export function detectVersionOf(bb: Blackboard, name: string, text: string): VersionLink | null {

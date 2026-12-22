@@ -63,7 +63,8 @@ export function findClause(doc: ParsedDoc, topic: Topic): Finding | null {
     // Definitions explain a term; they do not grant or limit anything.
     if (/\b(means|refers to|shall mean|is defined as|is a healthcare facility)\b/i.test(text) || /^\s*definition/i.test(text)) continue;
     const facts = factsOf(doc.tokens.slice(seg.from, seg.to));
-    const hard = [...facts.values].filter((v) => !v.startsWith("#")).length;
+    // A bare "#15000" is an amount whose currency is in a column heading. A bare "#3" could be anything.
+    const hard = [...facts.values].filter((v) => !/^#[\d.]{1,3}$/.test(v)).length;
     if (hard > 5) continue; // a flattened table, not a clause anyone can read back
     if (topic.needsFact && !hard && !facts.negations) continue;
     let score = 0;

@@ -1,0 +1,1253 @@
+diff --git a/packages/blackboard-mcp/README.md b/packages/blackboard-mcp/README.md
+index a3cbf95..f49a937 100644
+--- a/packages/blackboard-mcp/README.md
++++ b/packages/blackboard-mcp/README.md
+@@ -60,6 +60,7 @@ node dist/index.js
+ - [Tools](#tools)
+ - [Entry types](#entry-types)
+ - [Relationships](#relationships)
++- [Document versions](#document-versions)
+ - [Interactive HTML export](#interactive-html-export)
+ - [Screenshots](#screenshots)
+ - [Typical workflow](#typical-workflow)
+@@ -120,7 +121,7 @@ When a new agent session starts in the same project directory, it calls `bb_list
+ 
+ ## Tools
+ 
+-Blackboard MCP exposes 14 tools:
++Blackboard MCP exposes 16 tools:
+ 
+ ### Core workflow
+ 
+@@ -128,6 +129,7 @@ Blackboard MCP exposes 14 tools:
+ |------|-------------|
+ | `bb_create` | Create a new blackboard with a task description |
+ | `bb_add_document` | Register a document as a source (text content + metadata) |
++| `bb_add_document_version` | Register a revised document and re-check every finding that cites the old version |
+ | `bb_add_entries` | Record findings: observations, analyses, calculations, strategies, gaps |
+ | `bb_add_signal` | Flag an open question or gap that needs investigation |
+ | `bb_iterate` | Advance the blackboard to the next iteration |
+@@ -139,6 +141,7 @@ Blackboard MCP exposes 14 tools:
+ | `bb_list` | List all blackboards in this project. **Call this first.** |
+ | `bb_get_state` | Get full blackboard state: entries, signals, documents, health |
+ | `bb_search` | Search entries by content, type, source, or confidence |
++| `bb_stale_findings` | List findings a newer document version changed, and the conclusions that rest on them |
+ | `bb_mark_read` | Mark a document section as read (tracks reading progress) |
+ 
+ ### Synthesis
+@@ -180,6 +183,21 @@ Entries connect to each other explicitly:
+ 
+ These relationships form a directed graph. The HTML export visualizes this graph interactively, so you can see how evidence flows, where contradictions exist, and which conclusions are well-supported vs. fragile.
+ 
++## Document versions
++
++When a source document is revised, register it with `bb_add_document_version` and the ID it replaces. Each finding that cites an earlier version is matched to the new text by its `evidence` quote:
++
++| Verdict | Meaning | What happens to the finding |
++|---|---|---|
++| `holds` | The clause is unchanged | Stays active |
++| `reworded` | Different words, same amounts and conditions | Stays active, both clauses are shown |
++| `changed` | An amount, time limit, negation or condition differs | An observation is superseded by one quoting the new clause. Other types are disputed |
++| `review` | The clause is gone, or the match is unclear | Disputed |
++
++Conclusions that rest on a changed or disputed finding are disputed too, so `bb_convergence` blocks until they are worked out again. `bb_stale_findings` lists what is left.
++
++The check compares wording and makes no model calls. It can miss a change of meaning that touches no number, negation or condition word, and it cannot confirm a finding that has no exact quote in `evidence`.
++
+ ## Interactive HTML export
+ 
+ `bb_export` produces a self-contained HTML file with:
+diff --git a/packages/blackboard-mcp/SETUP.md b/packages/blackboard-mcp/SETUP.md
+index 40c4275..e49fa60 100644
+--- a/packages/blackboard-mcp/SETUP.md
++++ b/packages/blackboard-mcp/SETUP.md
+@@ -61,18 +61,20 @@ This calls `bb_list` — if it returns results, you're connected.
+ npm test
+ ```
+ 
+-Expects 33/33 passing.
++Every check should pass.
+ 
+-## Tools (14)
++## Tools (16)
+ 
+ | Tool | Purpose |
+ |------|---------|
+ | `bb_create` | Create a new blackboard for a task |
+ | `bb_list` | List all blackboards in this project |
+ | `bb_add_document` | Register source text for provenance tracking |
++| `bb_add_document_version` | Register a revised document and re-check findings from the old one |
+ | `bb_add_entries` | Record typed findings (observation, analysis, calculation, strategy, gap) |
+ | `bb_add_signal` | Flag questions, gaps, and concerns |
+ | `bb_get_state` | Get full blackboard state |
++| `bb_stale_findings` | List findings and conclusions affected by a newer version |
+ | `bb_mark_read` | Mark document sections as read |
+ | `bb_search` | Search entries by content |
+ | `bb_convergence` | Check if analysis is complete (blockers: critical signals, disputed entries, unread docs) |
+diff --git a/packages/blackboard-mcp/package.json b/packages/blackboard-mcp/package.json
+index d1abd51..8432fe5 100644
+--- a/packages/blackboard-mcp/package.json
++++ b/packages/blackboard-mcp/package.json
+@@ -12,7 +12,7 @@
+     "build": "tsc",
+     "prepublishOnly": "npm run build && npm test",
+     "start": "node dist/index.js",
+-    "test": "node test/test_workflow.mjs",
++    "test": "node test/test_workflow.mjs && node test/test_versions.mjs",
+     "dev": "tsc --watch"
+   },
+   "dependencies": {
+diff --git a/packages/blackboard-mcp/src/index.ts b/packages/blackboard-mcp/src/index.ts
+index e7da1b7..8c5a50a 100644
+--- a/packages/blackboard-mcp/src/index.ts
++++ b/packages/blackboard-mcp/src/index.ts
+@@ -7,10 +7,12 @@ import { randomUUID } from "crypto";
+ import { mkdirSync, writeFileSync } from "fs";
+ import { join } from "path";
+ 
+-import type { Blackboard, Document, Signal } from "./types.js";
++import type { Blackboard, Signal } from "./types.js";
+ import { blackboards, saveState, loadState, listAllBlackboards, stateDir, genSignalId } from "./store.js";
+-import { bbSummary, addEntriesToBb, entryDict, signalDict, docDict } from "./logic.js";
++import { bbSummary, addDocumentToBb, addEntriesToBb, entryDict, signalDict, docDict } from "./logic.js";
++import { recheckEntries, staleFindings, successorOf } from "./versions.js";
+ import {
++  renderAddDocumentVersion, renderStaleFindings,
+   renderCreate, renderList, renderAddDocument, renderAddEntries,
+   renderAddSignal, renderGetState, renderMarkRead, renderSearch,
+   renderConvergence, renderSynthesis, renderIterate, renderSnapshot,
+@@ -60,7 +62,8 @@ Workflow — continuing from existing blackboard:
+ 1. Call bb_list and find the relevant blackboard.
+ 2. Call bb_get_state to see what was already recorded.
+ 3. Build on existing entries — add new findings, resolve open signals, address gaps.
+-4. Call bb_convergence and bb_synthesis when ready.
++4. If a source document has been revised, call bb_add_document_version so that findings from the old version are re-checked.
++5. Call bb_convergence and bb_synthesis when ready.
+ 
+ Visualization tools:
+ - Call bb_diagram to generate a Mermaid graph of the reasoning topology.
+@@ -141,7 +144,7 @@ server.tool(
+ 
+ server.tool(
+   "bb_add_document",
+-  "Register a document's text on the blackboard for provenance tracking. Read the document yourself first, then pass the text here.",
++  "Register a document's text on the blackboard for provenance tracking. Read the document yourself first, then pass the text here. If it replaces a document already on the board, use bb_add_document_version instead.",
+   {
+     blackboard_id: z.string().describe("The blackboard ID."),
+     name: z.string().describe("Document name or file path."),
+@@ -152,35 +155,75 @@ server.tool(
+     const bb = loadState(blackboard_id);
+     if (!bb) return errorResult("Blackboard not found");
+ 
+-    const docId = `doc_${bb.documents.length + 1}`;
+-    let detectedSections = sections || [];
+-    if (detectedSections.length === 0) {
+-      const headerPattern = /^#{1,4}\s+(.+)$/gm;
+-      let match;
+-      while ((match = headerPattern.exec(text)) !== null) {
+-        detectedSections.push(match[1].trim());
+-      }
+-    }
+-    const doc: Document = {
+-      id: docId,
+-      name,
+-      text,
+-      sections: detectedSections,
+-      sections_read: [],
+-      read_status: "unread",
+-    };
+-    bb.documents.push(doc);
++    const doc = addDocumentToBb(bb, name, text, sections);
+     saveState(bb);
+ 
+     const payload = {
+-      doc_id: docId,
++      doc_id: doc.id,
+       name,
+       text_length: text.length,
+       sections: doc.sections,
+       summary: bbSummary(bb),
+     };
+ 
+-    return toolResult(payload, renderAddDocument(docId, name, text.length, doc.sections, bb.documents, bbSummary(bb), bb));
++    return toolResult(payload, renderAddDocument(doc.id, name, text.length, doc.sections, bb.documents, bbSummary(bb), bb));
++  }
++);
++
++// ── Tool: bb_add_document_version ─────────────────────────────────────
++
++server.tool(
++  "bb_add_document_version",
++  "Register a new version of a document already on the blackboard and re-check every finding that cites the old one. Findings whose clause changed are superseded by the new clause; unclear ones, and conclusions resting on either, become disputed so bb_convergence blocks until they are settled.",
++  {
++    blackboard_id: z.string().describe("The blackboard ID."),
++    version_of: z.string().describe("Document ID this one replaces, e.g. doc_1."),
++    name: z.string().describe("Name of the new version."),
++    text: z.string().describe("The full text of the new version."),
++    sections: z.array(z.string()).optional().describe("Section headings found in the document."),
++  },
++  async ({ blackboard_id, version_of, name, text, sections }) => {
++    const bb = loadState(blackboard_id);
++    if (!bb) return errorResult("Blackboard not found");
++    if (!bb.documents.some(d => d.id === version_of)) return errorResult("Document not found");
++    if (!text.trim()) return errorResult("The new version has no text");
++    const newer = successorOf(bb, version_of);
++    if (newer) return errorResult(`${version_of} was already replaced by ${newer.id}. Pass the latest version as version_of.`);
++
++    const doc = addDocumentToBb(bb, name, text, sections);
++    doc.version_of = version_of;
++    const { replacements, conclusions } = recheckEntries(bb, doc);
++    saveState(bb);
++
++    const payload = {
++      doc_id: doc.id,
++      version_of,
++      checks: doc.version_checks,
++      replacements: replacements.map(entryDict),
++      disputed_conclusions: conclusions.map(entryDict),
++      summary: bbSummary(bb),
++    };
++
++    return toolResult(payload, renderAddDocumentVersion(doc, replacements, conclusions, bb));
++  }
++);
++
++// ── Tool: bb_stale_findings ───────────────────────────────────────────
++
++server.tool(
++  "bb_stale_findings",
++  "List findings that a newer document version changed or left unclear, with the old and new clause, plus every live conclusion resting on a superseded, retracted or disputed entry. Read-only.",
++  {
++    blackboard_id: z.string().describe("The blackboard ID."),
++    doc_id: z.string().optional().describe("Only findings affected by this document version (default: all)."),
++  },
++  async ({ blackboard_id, doc_id }) => {
++    const bb = loadState(blackboard_id);
++    if (!bb) return errorResult("Blackboard not found");
++    if (doc_id && !bb.documents.some(d => d.id === doc_id)) return errorResult("Document not found");
++
++    const report = staleFindings(bb, doc_id);
++    return toolResult(report, renderStaleFindings(report));
+   }
+ );
+ 
+diff --git a/packages/blackboard-mcp/src/logic.ts b/packages/blackboard-mcp/src/logic.ts
+index b8f1236..a46ff6d 100644
+--- a/packages/blackboard-mcp/src/logic.ts
++++ b/packages/blackboard-mcp/src/logic.ts
+@@ -1,4 +1,4 @@
+-import type { Blackboard, Entry, Signal, EntrySource, BbSummary } from "./types.js";
++import type { Blackboard, Document, Entry, Signal, EntrySource, BbSummary } from "./types.js";
+ import { genEntryId, genSignalId } from "./store.js";
+ 
+ export function bbSummary(bb: Blackboard): BbSummary {
+@@ -18,6 +18,19 @@ export function bbSummary(bb: Blackboard): BbSummary {
+   };
+ }
+ 
++export function addDocumentToBb(bb: Blackboard, name: string, text: string, sections: string[] = []): Document {
++  const doc: Document = {
++    id: `doc_${bb.documents.length + 1}`,
++    name,
++    text,
++    sections: sections.length ? sections : [...text.matchAll(/^#{1,4}\s+(.+)$/gm)].map(m => m[1].trim()),
++    sections_read: [],
++    read_status: "unread",
++  };
++  bb.documents.push(doc);
++  return doc;
++}
++
+ export function addEntriesToBb(bb: Blackboard, rawEntries: unknown[], workerId: string): { newEntries: Entry[]; newSignals: Signal[] } {
+   const validTypes = new Set(["observation", "analysis", "calculation", "strategy", "gap"]);
+   const newEntries: Entry[] = [];
+@@ -147,10 +160,11 @@ export function signalDict(s: Signal) {
+   };
+ }
+ 
+-export function docDict(d: { id: string; name: string; text: string; sections: string[]; sections_read: string[]; read_status: string }) {
++export function docDict(d: Document) {
+   return {
+     id: d.id, name: d.name, sections: d.sections,
+     sections_read: d.sections_read, read_status: d.read_status,
+     text_length: d.text.length,
++    ...(d.version_of && { version_of: d.version_of }),
+   };
+ }
+diff --git a/packages/blackboard-mcp/src/match/depend.ts b/packages/blackboard-mcp/src/match/depend.ts
+new file mode 100644
+index 0000000..04f7741
+--- /dev/null
++++ b/packages/blackboard-mcp/src/match/depend.ts
+@@ -0,0 +1,41 @@
++// Which entries on a blackboard rest on which others.
++
++export interface Linked { id: string; type: string; supports_entries: string[] }
++
++/** How far from the source text each type sits. */
++const LEVEL: Record<string, number> = { observation: 0, calculation: 1, analysis: 2, gap: 2, strategy: 3 };
++const level = (e: Linked) => LEVEL[e.type] ?? 2;
++
++/**
++ * Entries that rest on `id`, directly.
++ *
++ * supports_entries means "this entry supports that one", so the target depends on
++ * the holder. But an agent records its conclusion last and can only point back at
++ * existing ids, so a conclusion often lists what it was drawn from. When the holder
++ * is the more derived of the two (a strategy naming a calculation), the link is read
++ * the other way round. An observation rests on its document, never on another entry.
++ */
++export function dependentsOf<T extends Linked>(entries: T[], id: string): T[] {
++  const target = entries.find((e) => e.id === id);
++  if (!target) return [];
++  return entries.filter((e) => {
++    if (e.id === id || level(e) === 0) return false;
++    const up = level(e) - level(target);
++    return (up >= 0 && target.supports_entries.includes(e.id)) || (up > 0 && e.supports_entries.includes(id));
++  });
++}
++
++/** Everything downstream of `ids`, mapped to the entry that led to it. */
++export function downstream<T extends Linked>(entries: T[], ids: string[]): Map<string, string> {
++  const via = new Map<string, string>();
++  const queue = [...ids];
++  while (queue.length) {
++    const id = queue.shift()!;
++    for (const d of dependentsOf(entries, id)) {
++      if (via.has(d.id)) continue;
++      via.set(d.id, id);
++      queue.push(d.id);
++    }
++  }
++  return via;
++}
+diff --git a/packages/blackboard-mcp/src/match/facts.ts b/packages/blackboard-mcp/src/match/facts.ts
+new file mode 100644
+index 0000000..e80debb
+--- /dev/null
++++ b/packages/blackboard-mcp/src/match/facts.ts
+@@ -0,0 +1,71 @@
++import { isCurrency, type Token } from "./text.js";
++
++// The parts of a clause that change what someone is paid: amounts, durations,
++// percentages, negations and scope words. Wording can change freely around them.
++
++const NEGATORS = new Set(["no", "not", "without", "excluded", "never", "waived", "neither"]);
++const SCOPE = new Set(["all", "any", "only", "except", "unless", "network", "each", "every", "provided", "may"]);
++// "monthly" and "per month" are the same condition
++const EVERY: Record<string, string> = { daily: "day", weekly: "week", monthly: "month", quarterly: "quarter", annual: "year" };
++const PERIODS = new Set(["day", "week", "month", "quarter", "year"]);
++const REFERENCE = new Set(["section", "clause", "excl", "code", "item", "annexure", "note", "page", "table"]);
++const TO_MONTHS: Record<string, number> = { year: 12, month: 1 };
++
++export interface Facts {
++  values: Set<string>;
++  negations: number;
++  scope: Set<string>;
++}
++
++export function factsOf(tokens: Token[]): Facts {
++  const values = new Set<string>();
++  const scope = new Set<string>();
++  let negations = 0;
++  tokens.forEach((tk, i) => {
++    const next = tokens[i + 1]?.t ?? "";
++    const prev = tokens[i - 1]?.t ?? "";
++    if (/^\d/.test(tk.t)) {
++      if (REFERENCE.has(prev)) return;
++      const n = Number(tk.t);
++      // "thirty (30) days": the unit may follow a repeated number
++      const unit = next === tk.t ? (tokens[i + 2]?.t ?? "") : next;
++      if (unit === "pct") values.add(`${n}%`);
++      else if (unit in TO_MONTHS) {
++        // An age ("61 years of age", "aged 61 years") is not a duration.
++        const near = tokens.slice(Math.max(0, i - 4), i + 5).map((x) => x.t);
++        const isAge = near.some((x) => x === "age" || x === "aged" || x === "old");
++        values.add(isAge ? `age ${n}` : `${n * TO_MONTHS[unit]!} months`);
++      } else if (unit === "day" || unit === "hour") values.add(`${n} ${unit}s`);
++      else if (unit === "week") values.add(`${n * 7} days`);
++      else if (unit === "minute" || unit === "second") values.add(`${n} ${unit}s`);
++      else if (isCurrency(prev) || isCurrency(unit)) values.add(`${(isCurrency(prev) ? prev : unit).replace("rs", "₹")}${n}`);
++      else if (prev === "age" || prev === "aged") values.add(`age ${n}`);
++      else if (i > 0) values.add(`#${n}`); // a leading bare number is a list marker
++      return;
++    }
++    if (NEGATORS.has(tk.t)) {
++      // "not exceeding / not more than" states a limit, it does not negate the cover
++      if (tk.t === "not" && /^(exceed|exceeding|more|less|later)$/.test(next)) return;
++      // "No Claim Bonus" is the name of a benefit.
++      if (tk.t === "no" && next === "claim") return;
++      negations++;
++    }
++    if (SCOPE.has(tk.t)) scope.add(tk.t);
++    const period = EVERY[tk.t] ?? (prev === "per" && PERIODS.has(tk.t) ? tk.t : null);
++    if (period) scope.add(`per ${period}`);
++  });
++  return { values, negations, scope };
++}
++
++/** Revisions often drop or add the currency sign in a table, so "₹50000" equals a bare "#50000", but never "$50000". */
++function has(set: Set<string>, x: string): boolean {
++  if (set.has(x)) return true;
++  const n = x.slice(1);
++  if (!/^\d{4,}$/.test(n)) return false;
++  return x[0] === "#" ? ["₹", "$", "€", "£"].some((c) => set.has(c + n)) : set.has(`#${n}`);
++}
++
++export const minus = (a: Set<string>, b: Set<string>): string[] => [...a].filter((x) => !has(b, x));
++
++/** "₹50000" -> "₹50,000", "#5" -> "5" */
++export const showFact = (f: string): string => f.replace(/^#/, "").replace(/^([₹$€£])(\d+)$/, (_, c, n) => c + Number(n).toLocaleString(c === "₹" ? "en-IN" : "en-US"));
+diff --git a/packages/blackboard-mcp/src/match/match.ts b/packages/blackboard-mcp/src/match/match.ts
+new file mode 100644
+index 0000000..4b40fc6
+--- /dev/null
++++ b/packages/blackboard-mcp/src/match/match.ts
+@@ -0,0 +1,226 @@
++import { factsOf, minus, showFact, type Facts } from "./facts.js";
++import { isTableText, pageOf, sliceText, tokenize, type ParsedDoc, type Segment, type Token } from "./text.js";
++
++export type Verdict =
++  /** The quoted words, and the clause around them, are unchanged. */
++  | "holds"
++  /** Wording changed; amounts, negations and conditions did not. */
++  | "reworded"
++  /** The matching clause now says something different. */
++  | "changed"
++  /** We cannot tell. A person has to look. */
++  | "review";
++
++export interface Clause {
++  text: string;
++  page: number | null;
++}
++
++export interface MatchResult {
++  verdict: Verdict;
++  reason: string;
++  old: Clause;
++  new: Clause | null;
++  /** 0 to 1, how alike the two clauses are */
++  similarity: number;
++  removed: string[];
++  added: string[];
++  /** Amounts or negations differ, not only the phrasing */
++  termsDiffer: boolean;
++}
++
++const isNum = (t: string) => /^\d/.test(t);
++
++/** Joins tokens so that line-break hyphenation and spacing cannot hide a match, but 5|10 never equals 51|0. */
++function squash(tokens: Token[]): { s: string; at: number[] } {
++  let s = "";
++  const at: number[] = [];
++  tokens.forEach((tk, i) => {
++    const sep = i > 0 && isNum(tk.t) && isNum(tokens[i - 1]!.t) ? "|" : "";
++    for (let k = 0; k < sep.length + tk.t.length; k++) at.push(i);
++    s += sep + tk.t;
++  });
++  return { s, at };
++}
++
++function findExact(quote: Token[], doc: ParsedDoc): Segment[] {
++  if (!quote.length) return [];
++  const q = squash(quote).s;
++  const d = squash(doc.tokens);
++  const hits: Segment[] = [];
++  for (let i = d.s.indexOf(q); i !== -1; i = d.s.indexOf(q, i + 1)) {
++    const before = d.s[i - 1] ?? "";
++    const after = d.s[i + q.length] ?? "";
++    // "20%" must not match inside "120%"
++    if (/\d/.test(q[0]!) && /[\d.]/.test(before)) continue;
++    if (/\d/.test(q.at(-1)!) && /[\d.]/.test(after)) continue;
++    hits.push({ from: d.at[i]!, to: d.at[i + q.length - 1]! + 1 });
++  }
++  return hits;
++}
++
++/** Grow a hit to the whole clause it sits in. */
++function enclosing(doc: ParsedDoc, hit: Segment): Segment {
++  const inside = doc.segments.filter((s) => s.to > hit.from && s.from < hit.to);
++  return { from: Math.min(hit.from, inside[0]?.from ?? hit.from), to: Math.max(hit.to, inside.at(-1)?.to ?? hit.to) };
++}
++
++const STOP = new Set("the of a an to in and or for is be by on as with this that shall will such under any at from which are it its".split(" "));
++
++export class Matcher {
++  private df = new Map<string, number>();
++  private windows: Array<{ seg: Segment; bag: Set<string> }> = [];
++  readonly oldDoc: ParsedDoc;
++  readonly newDoc: ParsedDoc;
++
++  constructor(oldDoc: ParsedDoc, newDoc: ParsedDoc) {
++    this.oldDoc = oldDoc;
++    this.newDoc = newDoc;
++    for (const s of newDoc.segments) for (const t of this.bag(newDoc.tokens.slice(s.from, s.to))) this.df.set(t, (this.df.get(t) ?? 0) + 1);
++    // Clause splitting differs between layouts, so also try neighbours joined together.
++    newDoc.segments.forEach((s, i) => {
++      for (let n = 0; n < 3 && newDoc.segments[i + n]; n++) {
++        const seg = { from: s.from, to: newDoc.segments[i + n]!.to };
++        if (n > 0 && seg.to - seg.from > 160) break;
++        this.windows.push({ seg, bag: this.bag(newDoc.tokens.slice(seg.from, seg.to)) });
++      }
++    });
++  }
++
++  /** Words only: comparing on numbers would hide exactly the changes we look for. */
++  private bag(tokens: Token[]): Set<string> {
++    return new Set(tokens.map((x) => x.t).filter((t) => t.length > 1 && !isNum(t) && !STOP.has(t)));
++  }
++
++  private similarity(a: Set<string>, b: Set<string>): number {
++    const w = (t: string) => Math.log(1 + this.newDoc.segments.length / (this.df.get(t) ?? 0.5));
++    let shared = 0, wa = 0, wb = 0;
++    for (const t of a) { wa += w(t); if (b.has(t)) shared += w(t); }
++    for (const t of b) wb += w(t);
++    return wa + wb === 0 ? 0 : (2 * shared) / (wa + wb);
++  }
++
++  /**
++   * Policies hold near-identical clauses side by side (migration and portability,
++   * individual and floater limits). If one is deleted, its twin must not pass as the
++   * replacement: a clause that was already elsewhere in the old document is not new.
++   */
++  private isTwin(seg: Segment, oldSeg: Segment): boolean {
++    const tokens = this.newDoc.tokens.slice(seg.from, seg.to);
++    return tokens.length >= 6 && findExact(tokens, this.oldDoc).some((h) => h.to <= oldSeg.from || h.from >= oldSeg.to);
++  }
++
++  private best(oldSeg: Segment): { seg: Segment; sim: number } | null {
++    const tokens = this.oldDoc.tokens.slice(oldSeg.from, oldSeg.to);
++    const bag = this.bag(tokens);
++    const facts = factsOf(tokens);
++    const ranked: Array<{ seg: Segment; sim: number; rank: number }> = [];
++    for (const w of this.windows) {
++      const sim = this.similarity(bag, w.bag);
++      if (sim < 0.2) continue;
++      // Among near-equal wordings, prefer the clause whose amounts agree.
++      const f = factsOf(this.newDoc.tokens.slice(w.seg.from, w.seg.to));
++      const agree = facts.values.size ? 1 - minus(facts.values, f.values).length / facts.values.size : 0;
++      const rank = sim + 0.05 * agree;
++      ranked.push({ seg: w.seg, sim, rank });
++    }
++    ranked.sort((x, y) => y.rank - x.rank);
++    for (const r of ranked.slice(0, 12)) {
++      const seg = this.trim(r.seg, bag);
++      if (!this.isTwin(seg, oldSeg)) return { seg, sim: r.sim };
++    }
++    return null;
++  }
++
++  private clause(doc: ParsedDoc, seg: Segment): Clause {
++    return { text: sliceText(doc, seg), page: pageOf(doc, seg) };
++  }
++
++  /** Does this quote from the old document still hold in the new one? */
++  check(quote: string): MatchResult {
++    const q = tokenize(quote);
++    const oldHit = findExact(q, this.oldDoc)[0];
++    const base = { old: { text: quote.trim(), page: null as number | null }, new: null, similarity: 0, removed: [], added: [], termsDiffer: false };
++    if (!oldHit) return { ...base, verdict: "review", reason: "The saved quote could not be found in the old document, so it cannot be compared." };
++
++    const oldSeg = enclosing(this.oldDoc, oldHit);
++    const old = this.clause(this.oldDoc, oldSeg);
++    const oldTokens = this.oldDoc.tokens.slice(oldSeg.from, oldSeg.to);
++
++    const hits = findExact(q, this.newDoc);
++    if (hits.length) {
++      // The quote survives. Check whether the clause around it gained or lost a condition.
++      const results = hits.map((h) => this.compareAround(oldHit, oldSeg, h));
++      const best = results.find((r) => r.cmp.same) ?? results[0]!;
++      const result = { old, new: this.clause(this.newDoc, best.seg), similarity: 1, removed: best.cmp.removed, added: best.cmp.added, termsDiffer: best.cmp.termsDiffer };
++      return best.cmp.same
++        ? { ...result, verdict: "holds", reason: "The quoted words are the same, and no amount or condition around them changed." }
++        : { ...result, verdict: "review", reason: `The quoted words are still there, but the text around them changed (${best.cmp.why}).` };
++    }
++
++    const best = this.best(oldSeg);
++    if (!best || best.sim < 0.3) return { ...base, old, similarity: best?.sim ?? 0, verdict: "review", reason: "No matching clause was found in the new document. It may have been removed or moved into a table." };
++
++    const cmp = this.compare(oldTokens, this.newDoc.tokens.slice(best.seg.from, best.seg.to), best.sim >= 0.85);
++    const result = { old, new: this.clause(this.newDoc, best.seg), similarity: best.sim, removed: cmp.removed, added: cmp.added, termsDiffer: cmp.termsDiffer };
++    if (cmp.same) {
++      return best.sim >= 0.7
++        ? { ...result, verdict: "reworded", reason: "The wording changed, but the amounts and conditions are the same." }
++        : { ...result, verdict: "review", reason: "The closest clause has the same amounts but quite different wording." };
++    }
++    if (cmp.added.length + cmp.removed.length > 6) return { ...result, verdict: "review", reason: "This looks like a table that was laid out differently. Compare the figures by eye." };
++    return cmp.termsDiffer && best.sim >= 0.5
++      ? { ...result, verdict: "changed", reason: `The clause now differs: ${cmp.why}.` }
++      : { ...result, verdict: "review", reason: `The closest clause may differ (${cmp.why}).` };
++  }
++
++  /** Walk outwards from the quote while both documents agree, then compare whatever is left of each clause. */
++  private compareAround(oldHit: Segment, oldSeg: Segment, newHit: Segment) {
++    const a = this.oldDoc.tokens;
++    const b = this.newDoc.tokens;
++    let { from: af, to: at } = oldHit;
++    let { from: bf, to: bt } = newHit;
++    while (af > oldSeg.from && bf > 0 && a[af - 1]!.t === b[bf - 1]!.t) { af--; bf--; }
++    while (at < oldSeg.to && bt < b.length && a[at]!.t === b[bt]!.t) { at++; bt++; }
++    const whole = enclosing(this.newDoc, { from: bf, to: bt });
++    // For a quoted table row, neighbouring rows are not conditions on it.
++    const row = isTableText(sliceText(this.oldDoc, oldHit));
++    const around = (t: Token[]) => (row ? [] : t);
++    const left = [around(a.slice(oldSeg.from, af)), around(b.slice(whole.from, bf))] as const;
++    const right = [around(a.slice(at, oldSeg.to)), around(b.slice(bt, whole.to))] as const;
++    const seg = { from: left[1].length ? whole.from : bf, to: right[1].length ? whole.to : bt };
++    return { seg, cmp: this.compare([...left[0], ...right[0]], [...left[1], ...right[1]]) };
++  }
++
++  /** Drop joined-on neighbours that share almost nothing with the clause being matched. */
++  private trim(seg: Segment, bag: Set<string>): Segment {
++    const parts = this.newDoc.segments.filter((s) => s.from >= seg.from && s.to <= seg.to);
++    const relevant = (s: Segment) => {
++      const b = this.bag(this.newDoc.tokens.slice(s.from, s.to));
++      return b.size > 0 && [...b].filter((t) => bag.has(t)).length / b.size >= 0.35;
++    };
++    while (parts.length > 1 && !relevant(parts[0]!)) parts.shift();
++    while (parts.length > 1 && !relevant(parts.at(-1)!)) parts.pop();
++    return { from: parts[0]?.from ?? seg.from, to: parts.at(-1)?.to ?? seg.to };
++  }
++
++  /** strict: the clauses are nearly identical, so even one extra “not” matters */
++  private compare(a: Token[], b: Token[], strict = false) {
++    const fa: Facts = factsOf(a);
++    const fb: Facts = factsOf(b);
++    const removed = minus(fa.values, fb.values);
++    const added = minus(fb.values, fa.values);
++    const scopeGone = minus(fa.scope, fb.scope);
++    const scopeNew = minus(fb.scope, fa.scope);
++    const negationChanged = strict ? fa.negations !== fb.negations : fa.negations > 0 !== fb.negations > 0;
++    const valuesChanged = removed.length + added.length > 0;
++    const why = [
++      removed.length && `no longer says ${removed.map(showFact).join(", ")}`,
++      added.length && `now says ${added.map(showFact).join(", ")}`,
++      negationChanged && (fb.negations > fa.negations ? "now contains a “not” or “no”" : "a “not” or “no” is gone"),
++      scopeGone.length && `“${scopeGone.join("”, “")}” is gone`,
++      scopeNew.length && `“${scopeNew.join("”, “")}” is new`,
++    ].filter(Boolean).join("; ");
++    return { removed, added, termsDiffer: valuesChanged || negationChanged, why, same: why === "" };
++  }
++}
+diff --git a/packages/blackboard-mcp/src/match/text.ts b/packages/blackboard-mcp/src/match/text.ts
+new file mode 100644
+index 0000000..e4bf632
+--- /dev/null
++++ b/packages/blackboard-mcp/src/match/text.ts
+@@ -0,0 +1,182 @@
++// Turns messy policy text into comparable tokens while keeping a pointer back to
++// the original characters, so every verdict can show the exact source clause.
++
++export interface Token {
++  /** Normalised form: "co", "payment", "30", "pct", "500000", "rs" */
++  t: string;
++  /** Character range in the original text */
++  s: number;
++  e: number;
++}
++
++export interface Segment {
++  from: number; // token index, inclusive
++  to: number; // token index, exclusive
++}
++
++export interface ParsedDoc {
++  text: string;
++  tokens: Token[];
++  segments: Segment[];
++}
++
++const WORD_NUMBERS: Record<string, string> = {
++  one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10",
++  twelve: "12", fifteen: "15", twenty: "20", thirty: "30", forty: "40", fifty: "50", sixty: "60", ninety: "90",
++};
++
++const ALIASES: Record<string, string> = {
++  "%": "pct", percent: "pct", percentage: "pct", "₹": "rs", inr: "rs", rupees: "rs",
++  usd: "$", dollar: "$", dollars: "$", eur: "€", euro: "€", euros: "€", gbp: "£", annum: "annual", annually: "annual", yearly: "annual",
++  yrs: "year", yr: "year", years: "year", months: "month", weeks: "week", days: "day", hrs: "hour", hr: "hour", hours: "hour",
++  lakhs: "lakh", lac: "lakh", lacs: "lakh", crores: "crore", nil: "no", copay: "copayment", copayments: "copayment",
++};
++
++const SCALES: Record<string, number> = { thousand: 1e3, lakh: 1e5, million: 1e6, mn: 1e6, crore: 1e7, billion: 1e9, bn: 1e9, trillion: 1e12 };
++/** Only read as a scale when stuck to a currency amount, as in "$50M" */
++const SHORT_SCALES: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9 };
++
++export const isCurrency = (t: string | undefined): boolean => t === "rs" || t === "$" || t === "€" || t === "£";
++
++function normaliseWord(w: string): string {
++  const alias = ALIASES[w] ?? WORD_NUMBERS[w];
++  if (alias) return alias;
++  // British and American spellings are mixed freely between revisions.
++  return w.replace(/is(ation|ations|ed|e|ing)$/, "iz$1").replace(/([a-z]{4,}[^s])s$/, "$1");
++}
++
++/** Lines repeated on most pages (headers, footers) sit in the middle of clauses once a PDF is flattened. */
++function boilerplateRanges(text: string): Array<[number, number]> {
++  const pages = text.split("\f");
++  if (pages.length < 4) return [];
++  const key = (l: string) => l.replace(/\d+/g, "#").replace(/\s+/g, " ").trim();
++  const seen = new Map<string, number>();
++  for (const p of pages) for (const k of new Set(p.split("\n").map(key))) if (k) seen.set(k, (seen.get(k) ?? 0) + 1);
++  const ranges: Array<[number, number]> = [];
++  let pos = 0;
++  for (const p of pages) {
++    let lp = pos;
++    for (const l of p.split("\n")) {
++      const k = key(l);
++      // Bare "#" lines are often table cells, so only strip repeated text.
++      if (/[a-z]{3}/i.test(k) && k.length > 15 && (seen.get(k) ?? 0) >= pages.length * 0.6) ranges.push([lp, lp + l.length]);
++      lp += l.length + 1;
++    }
++    pos += p.length + 1;
++  }
++  return ranges;
++}
++
++// A word broken over a line ("hospitali-\nsation") is read as one word.
++const TOKEN_RE = /\d[\d,]*(?:\.\d+)?|\p{L}+(?:-[ \t]*\n\s*\p{Ll}+)*|[%₹$€£]/gu;
++
++export function tokenize(text: string): Token[] {
++  const skip = boilerplateRanges(text);
++  let si = 0;
++  const out: Token[] = [];
++  for (const m of text.matchAll(TOKEN_RE)) {
++    const s = m.index;
++    while (si < skip.length && skip[si]![1] <= s) si++;
++    if (si < skip.length && s >= skip[si]![0]) continue;
++    const raw = m[0].toLowerCase().replace(/-\s+/g, "");
++    let e = s + m[0].length;
++    if (/^\d/.test(raw)) {
++      // "3. " or "(2) " opening a line is a list marker, not an amount.
++      if (raw.length <= 2 && /(?:^|[\n\f])\s*\(?$/.test(text.slice(Math.max(0, s - 6), s)) && /^[.)]\s/.test(text.slice(e, e + 2))) continue;
++      const trimmed = raw.replace(/,+$/, "");
++      e -= raw.length - trimmed.length;
++      out.push({ t: String(Number(trimmed.replace(/,/g, ""))), s, e });
++      continue;
++    }
++    // "No. 129" is a number label, not a negation.
++    const t = raw === "no" && /^\s*\.?\s*:?\s*\d/.test(text.slice(e, e + 6)) ? "number" : normaliseWord(raw);
++    const prev = out.at(-1);
++    // "5 lakh" -> 500000, "$1.2 billion" -> 1200000000
++    const scale = SCALES[t] ?? (prev?.e === s && isCurrency(out.at(-2)?.t) ? SHORT_SCALES[t] : undefined);
++    if (scale && prev && /^\d/.test(prev.t)) {
++      prev.t = String(Math.round(Number(prev.t) * scale));
++      prev.e = e;
++      continue;
++    }
++    // "co-payment", "co payment", "co-\npayment" -> one token
++    if (prev?.t === "co" && (t === "payment" || t === "pay") && s - prev.e <= 3) {
++      prev.t = "copayment";
++      prev.e = e;
++      continue;
++    }
++    if (prev?.t === "per" && t === "cent") {
++      prev.t = "pct";
++      prev.e = e;
++      continue;
++    }
++    out.push({ t, s, e });
++  }
++  return out;
++}
++
++// A clause starts at a list marker ("A.", "iii)", "3.") at a line start, or after a sentence end.
++const MARKER = /(?:^|\n|\f)\s*(?:[●•▪-]\s*|(?:\(?(?:[ivx]{1,5}|[a-z]|\d{1,2}(?:\.\d{1,2})*)[.)])\s*)(?=\S)/gi;
++const SENTENCE_END = /(?<!\b(?:Rs|No|Dr|viz|etc|e\.g|i\.e))[.;](?=\s+[A-Z(])/g;
++const BLANK = /\n\s*\n/g;
++/** A Markdown heading is a clause of its own, even with no blank line around it. */
++const HEADING = /^#{1,6}[ \t].*(?:\n|$)/gm;
++
++/** Rows of rupee figures, such as "5,00,000 21,500 2,75,000". */
++export function isTableText(line: string): boolean {
++  const amounts = line.match(/\d[\d,]{3,}/g)?.length ?? 0;
++  const words = line.match(/\p{L}{3,}/gu)?.length ?? 0;
++  return amounts >= 2 && amounts * 3 >= words;
++}
++
++export function parseDoc(text: string): ParsedDoc {
++  const tokens = tokenize(text);
++  const cuts = new Set<number>();
++  for (const re of [MARKER, SENTENCE_END, BLANK]) for (const m of text.matchAll(re)) cuts.add(m.index + (re === MARKER ? 0 : m[0].length));
++  for (const m of text.matchAll(HEADING)) cuts.add(m.index).add(m.index + m[0].length);
++  // Keep flattened tables apart from the sentences they run into.
++  let pos = 0;
++  let wasTable = false;
++  for (const line of text.split("\n")) {
++    if (line.trim()) {
++      const table = isTableText(line);
++      if (table !== wasTable) cuts.add(pos);
++      wasTable = table;
++    }
++    pos += line.length + 1;
++  }
++  const sorted = [...cuts].sort((a, b) => a - b);
++  const segments: Segment[] = [];
++  let from = 0;
++  let c = 0;
++  for (let i = 0; i <= tokens.length; i++) {
++    const s = tokens[i]?.s ?? Infinity;
++    let cut = i === tokens.length;
++    while (c < sorted.length && sorted[c]! <= s) { cut = true; c++; }
++    if (cut && i > from) { segments.push({ from, to: i }); from = i; }
++  }
++  return { text, tokens, segments };
++}
++
++export function sliceText(doc: ParsedDoc, seg: Segment): string {
++  const a = doc.tokens[seg.from];
++  const b = doc.tokens[seg.to - 1];
++  if (!a || !b) return "";
++  let out = "";
++  let last = a.s;
++  // Leave out page headers: they are the only long stretches with no tokens.
++  for (let i = seg.from; i < seg.to; i++) {
++    const tk = doc.tokens[i]!;
++    const gap = doc.text.slice(last, tk.s);
++    out += /[\p{L}]{3}/u.test(gap) ? " " : gap;
++    out += doc.text.slice(tk.s, tk.e);
++    last = tk.e;
++  }
++  const tail = /^(?:\/-|[.)])+/.exec(doc.text.slice(last, last + 3))?.[0] ?? "";
++  return (out + tail).replace(/(\p{L})-\s*\n\s*(\p{Ll})/gu, "$1-$2").replace(/\s+/g, " ").trim();
++}
++
++/** 1-based page number, when the text keeps form feeds between pages. */
++export function pageOf(doc: ParsedDoc, seg: Segment): number | null {
++  if (!doc.text.includes("\f")) return null;
++  return doc.text.slice(0, doc.tokens[seg.from]?.s ?? 0).split("\f").length;
++}
+diff --git a/packages/blackboard-mcp/src/render/fmt.ts b/packages/blackboard-mcp/src/render/fmt.ts
+index 124e152..f3efd8b 100644
+--- a/packages/blackboard-mcp/src/render/fmt.ts
++++ b/packages/blackboard-mcp/src/render/fmt.ts
+@@ -1,4 +1,5 @@
+ import type { Blackboard, Entry, Signal, Document, BbSummary } from "../types.js";
++import type { StaleReport } from "../versions.js";
+ 
+ // ── Theme Constants ───────────────────────────────────────────────────
+ 
+@@ -240,6 +241,64 @@ export function renderAddDocument(
+   return lines.join("\n");
+ }
+ 
++const SETTLE = "To settle one: read both clauses, then bb_add_entries with supersedes_entries and addresses_signals.";
++
++export function renderAddDocumentVersion(doc: Document, replacements: Entry[], conclusions: Entry[], bb: Blackboard): string {
++  const checks = doc.version_checks ?? [];
++  const lines = [
++    boxTop("Blackboard MCP", "bb_add_document_version"),
++    boxLine(`✓ Registered ${doc.id} as a new version of ${doc.version_of}`),
++    boxLine(`Name: ${truncate(doc.name, BOX_W - 12)}`),
++    boxLine(`Re-checked ${checks.length} ${checks.length === 1 ? "finding" : "findings"} from earlier versions`),
++  ];
++  // Clauses are printed whole: a cut-off clause can hide the part that changed.
++  for (const [verdict, title] of [["changed", "Changed"], ["review", "Unclear, now disputed"], ["reworded", "Reworded, left active"]]) {
++    const group = checks.filter(c => c.verdict === verdict);
++    if (!group.length) continue;
++    lines.push(boxMid(title));
++    for (const c of group) {
++      const by = replacements.find(e => e.supersedes_entries.includes(c.entry_id));
++      lines.push(freeLines([
++        `${c.entry_id}${by ? ` ${EDGE_SYM.supersedes} replaced by ${by.id}` : ""}: ${c.reason}`,
++        `  old: ${c.old_text}`,
++        `  new: ${c.new_text ?? "(nothing found)"}`,
++      ]));
++    }
++  }
++  const held = checks.filter(c => c.verdict === "holds").map(c => c.entry_id);
++  if (held.length) lines.push(boxMid("Unchanged"), freeLines([held.join(" ")]));
++  if (conclusions.length) {
++    lines.push(boxMid("Conclusions To Work Out Again"));
++    lines.push(freeLines(conclusions.map(e => `${e.id} ${badge(e.type)} ${e.content}`)));
++  }
++  if (bb.entries.some(e => e.status === "disputed")) lines.push(boxMid("Next"), freeLines([SETTLE]));
++  lines.push(...miniConvergence(bb).split("\n"));
++  lines.push(boxBot());
++  return lines.join("\n");
++}
++
++export function renderStaleFindings(report: StaleReport): string {
++  const lines = [
++    boxTop("Blackboard MCP", "bb_stale_findings"),
++    boxLine(`${report.findings.length} stale ${report.findings.length === 1 ? "finding" : "findings"}, ${report.unresolved} ${report.unresolved === 1 ? "entry" : "entries"} still to settle`),
++  ];
++  if (report.findings.length) lines.push(boxMid("Findings"));
++  for (const f of report.findings) {
++    lines.push(freeLines([
++      `${f.entry_id} ${sIcon(f.status)} ${f.status}${f.replaced_by ? ` by ${f.replaced_by}` : ""} (${f.doc_id}): ${f.reason}`,
++      `  old: ${f.old_text}`,
++      `  new: ${f.new_text ?? "(nothing found)"}`,
++    ]));
++  }
++  if (report.conclusions.length) {
++    lines.push(boxMid("Conclusions Resting On Them"));
++    lines.push(freeLines(report.conclusions.map(c => `${c.entry_id} ${sIcon(c.status)} rests on ${c.rests_on}: ${c.content}`)));
++  }
++  if (report.unresolved) lines.push(boxMid("Next"), freeLines([SETTLE]));
++  lines.push(boxBot());
++  return lines.join("\n");
++}
++
+ export function renderAddEntries(
+   newEntries: Entry[], newSignals: Signal[],
+   bb: Blackboard,
+diff --git a/packages/blackboard-mcp/src/types.ts b/packages/blackboard-mcp/src/types.ts
+index f7666f1..1d27404 100644
+--- a/packages/blackboard-mcp/src/types.ts
++++ b/packages/blackboard-mcp/src/types.ts
+@@ -33,6 +33,15 @@ export interface Signal {
+   iteration_created: number;
+ }
+ 
++export interface VersionCheck {
++  entry_id: string;
++  /** holds and reworded: still good. changed: the clause now says something else. review: could not tell. */
++  verdict: "holds" | "reworded" | "changed" | "review";
++  reason: string;
++  old_text: string;
++  new_text: string | null;
++}
++
+ export interface Document {
+   id: string;
+   name: string;
+@@ -40,6 +49,10 @@ export interface Document {
+   sections: string[];
+   sections_read: string[];
+   read_status: "unread" | "partially_read" | "fully_read";
++  /** ID of the document this one replaces */
++  version_of?: string;
++  /** What became of the entries that cited earlier versions, as judged when this one was added */
++  version_checks?: VersionCheck[];
+ }
+ 
+ export interface Blackboard {
+diff --git a/packages/blackboard-mcp/src/versions.ts b/packages/blackboard-mcp/src/versions.ts
+new file mode 100644
+index 0000000..0907537
+--- /dev/null
++++ b/packages/blackboard-mcp/src/versions.ts
+@@ -0,0 +1,118 @@
++import type { Blackboard, Document, Entry, VersionCheck } from "./types.js";
++import { addEntriesToBb } from "./logic.js";
++import { genSignalId } from "./store.js";
++import { Matcher } from "./match/match.js";
++import { parseDoc } from "./match/text.js";
++import { downstream } from "./match/depend.js";
++
++const isLive = (e: Entry) => e.status === "active" || e.status === "disputed";
++
++/** The document that replaced this one, if any. */
++export function successorOf(bb: Blackboard, docId: string): Document | undefined {
++  return bb.documents.find(d => d.version_of === docId);
++}
++
++/** Every earlier version of a document, newest first. */
++function earlierVersions(bb: Blackboard, doc: Document): Document[] {
++  const out: Document[] = [];
++  let next = doc.version_of;
++  while (next) {
++    const d = bb.documents.find(x => x.id === next);
++    if (!d || out.includes(d)) break;
++    out.push(d);
++    next = d.version_of;
++  }
++  return out;
++}
++
++function flag(bb: Blackboard, entry: Entry, type: "source_gap" | "convergence_gap", content: string): void {
++  entry.status = "disputed";
++  bb.signals.push({
++    id: genSignalId(), type, content, origin_entry: entry.id, priority: "high",
++    status: "open", addressed_by: null, iteration_created: bb.iteration,
++  });
++}
++
++/**
++ * Re-check every live entry that cites an earlier version of `doc`.
++ *  - changed: an observation is superseded by a new one quoting the new clause
++ *  - review:  the entry is disputed, which blocks convergence until someone reads both clauses
++ *  - holds / reworded: left active
++ * Conclusions that rest on a changed or disputed entry are disputed as well.
++ */
++export function recheckEntries(bb: Blackboard, doc: Document): { replacements: Entry[]; conclusions: Entry[] } {
++  const next = parseDoc(doc.text);
++  const checks: VersionCheck[] = [];
++  const replacements: Entry[] = [];
++  const seen = new Set<string>();
++
++  // An entry that held in v2 still cites v1, so v3 has to be checked against v1 too.
++  for (const prev of earlierVersions(bb, doc)) {
++    const citing = bb.entries.filter(e => isLive(e) && !seen.has(e.id) && (e.source?.document === prev.id || e.source?.document === prev.name));
++    if (!citing.length) continue;
++    const matcher = new Matcher(parseDoc(prev.text), next);
++    for (const entry of citing) {
++      seen.add(entry.id);
++      const r = matcher.check(entry.source!.evidence || entry.content);
++      checks.push({ entry_id: entry.id, verdict: r.verdict, reason: r.reason, old_text: r.old.text, new_text: r.new?.text ?? null });
++      if (r.verdict === "changed" && r.new && entry.type === "observation") {
++        replacements.push(...addEntriesToBb(bb, [{
++          type: "observation", label: entry.label, content: r.new.text, tags: entry.tags,
++          source: { document: doc.id, section: "", evidence: r.new.text },
++          confidence: Math.min(entry.confidence, 0.8), supersedes_entries: [entry.id],
++        }], "version-check").newEntries);
++      } else if (r.verdict === "changed" || r.verdict === "review") {
++        flag(bb, entry, "source_gap", `Re-check ${entry.id} against ${doc.id} (${doc.name}): ${r.reason}`);
++      }
++    }
++  }
++  doc.version_checks = checks;
++
++  const stale = checks.filter(c => c.verdict === "changed" || c.verdict === "review").map(c => c.entry_id);
++  const conclusions: Entry[] = [];
++  for (const [id, via] of downstream(bb.entries, stale)) {
++    const entry = bb.entries.find(e => e.id === id)!;
++    if (entry.status !== "active") continue;
++    flag(bb, entry, "convergence_gap", `${id} rests on ${via}, which ${doc.id} (${doc.name}) no longer supports. Work it out again.`);
++    conclusions.push(entry);
++  }
++  return { replacements, conclusions };
++}
++
++export interface StaleFinding extends VersionCheck {
++  doc_id: string;
++  label: string;
++  status: Entry["status"];
++  replaced_by: string | null;
++}
++
++export interface StaleReport {
++  findings: StaleFinding[];
++  /** Live entries resting on something superseded, retracted or disputed, however it got that way */
++  conclusions: Array<{ entry_id: string; label: string; content: string; status: Entry["status"]; rests_on: string }>;
++  /** Entries still waiting for someone to settle them */
++  unresolved: number;
++}
++
++export function staleFindings(bb: Blackboard, docId?: string): StaleReport {
++  const byId = new Map(bb.entries.map(e => [e.id, e]));
++  const findings: StaleFinding[] = [];
++  for (const doc of bb.documents) {
++    if (docId && doc.id !== docId) continue;
++    for (const c of doc.version_checks ?? []) {
++      const entry = byId.get(c.entry_id);
++      if (!entry || (c.verdict !== "changed" && c.verdict !== "review")) continue;
++      const by = bb.entries.find(e => e.supersedes_entries.includes(entry.id));
++      findings.push({ ...c, doc_id: doc.id, label: entry.label, status: entry.status, replaced_by: by?.id ?? null });
++    }
++  }
++  const roots = docId ? findings.map(f => f.entry_id) : bb.entries.filter(e => e.status !== "active").map(e => e.id);
++  const conclusions = [...downstream(bb.entries, roots)].flatMap(([id, via]) => {
++    const e = byId.get(id)!;
++    return isLive(e)
++      ? [{ entry_id: id, label: e.label, content: e.content, status: e.status, rests_on: via }]
++      : [];
++  });
++  const open = new Set([...findings.filter(f => f.status === "disputed").map(f => f.entry_id), ...conclusions.map(c => c.entry_id)]);
++  return { findings, conclusions, unresolved: open.size };
++}
+diff --git a/packages/blackboard-mcp/test/test_versions.mjs b/packages/blackboard-mcp/test/test_versions.mjs
+new file mode 100644
+index 0000000..5659975
+--- /dev/null
++++ b/packages/blackboard-mcp/test/test_versions.mjs
+@@ -0,0 +1,184 @@
++// Behaviour of bb_add_document_version and bb_stale_findings, over stdio.
++import { spawn } from "child_process";
++import { mkdtempSync, readFileSync, rmSync } from "fs";
++import { tmpdir } from "os";
++import { dirname, join } from "path";
++import { createInterface } from "readline";
++import { fileURLToPath } from "url";
++
++const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "index.js");
++const dir = mkdtempSync(join(tmpdir(), "bb-versions-"));
++let pass = 0, fail = 0;
++
++function check(label, got, want = true) {
++  const ok = JSON.stringify(got) === JSON.stringify(want);
++  ok ? pass++ : fail++;
++  console.log(`  ${ok ? "PASS" : "FAIL"}: ${label}${ok ? "" : `\n    got  ${JSON.stringify(got)}\n    want ${JSON.stringify(want)}`}`);
++}
++
++function start(mode = "json") {
++  const proc = spawn(process.execPath, [SERVER], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, CLAUDE_PROJECT_DIR: dir, BLACKBOARD_MCP_OUTPUT: mode } });
++  const waiting = new Map();
++  let id = 0;
++  createInterface({ input: proc.stdout }).on("line", l => { const m = JSON.parse(l); waiting.get(m.id)?.(m); });
++  proc.on("exit", () => { for (const done of waiting.values()) done({ error: "server exited" }); });
++  const send = (method, params) => new Promise(done => {
++    waiting.set(++id, done);
++    proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
++  });
++  const ready = send("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "0.1" } })
++    .then(() => proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n"));
++  return {
++    async call(name, args) {
++      await ready;
++      const r = await send("tools/call", { name, arguments: args });
++      const text = r.result?.content[0].text ?? JSON.stringify(r);
++      return mode === "json" ? JSON.parse(text) : text;
++    },
++    stop: () => proc.kill(),
++  };
++}
++
++const V1 = `# Fees
++The Borrower pays the Agent an annual agency fee of $50,000.
++# Notice
++Either party may end this agreement by giving 30 days written notice to the other party.
++# Records
++The Borrower keeps proper books and records at its registered office at all times.
++# Reports
++The Agent delivers audited accounts to every Lender within 90 days of the year end.
++`;
++const V2 = V1.replace("$50,000", "$75,000").replace(/# Reports\n.*\n/, "");
++const V3 = V2.replace("30 days written", "60 days written");
++
++const by = (r, id) => r.checks.find(c => c.entry_id === id)?.verdict;
++const obs = (content, evidence, extra = {}) => ({ type: "observation", label: content, content, confidence: 0.9, source: { document: "doc_1", evidence }, ...extra });
++
++async function board(bb) {
++  const { blackboard_id } = await bb.call("bb_create", { task: "Review the facility agreement" });
++  const call = (tool, args = {}) => bb.call(tool, { blackboard_id, ...args });
++  await call("bb_add_document", { name: "Agreement v1", text: V1 });
++  await call("bb_mark_read", { doc_id: "doc_1" });
++  const { created_entries } = await call("bb_add_entries", { entries: [
++    obs("Agency fee is $50,000", "annual agency fee of $50,000"),
++    obs("30 days notice", "giving 30 days written notice"),
++    obs("Records at registered office", "keeps proper books and records at its registered office"),
++    obs("Accounts within 90 days", "delivers audited accounts to every Lender within 90 days"),
++  ] });
++  const [fee, notice, records, reports] = created_entries.map(e => e.id);
++  // Agents write conclusions last, so they point back at the evidence.
++  const later = await call("bb_add_entries", { entries: [
++    { type: "calculation", content: "Five years of agency fees cost $250,000", confidence: 0.9, supports_entries: [fee] },
++    { type: "analysis", content: "Exit is quick", confidence: 0.9, supports_entries: [notice] },
++  ] });
++  const [cost, exit] = later.created_entries.map(e => e.id);
++  const strategy = (await call("bb_add_entries", { entries: [{ type: "strategy", content: "Budget $250,000 for the Agent", confidence: 0.9, supports_entries: [cost] }] })).created_entries[0].id;
++  return { id: blackboard_id, call, fee, notice, records, reports, cost, exit, strategy };
++}
++
++const contents = s => s.must_include_entries.map(e => e.content);
++
++async function main() {
++  console.log("=== Document versions ===\n");
++  const server = start();
++
++  console.log("A clause changes");
++  const b = await board(server);
++  check("converged before the new version", (await b.call("bb_convergence")).converged);
++  const v2 = await b.call("bb_add_document_version", { version_of: "doc_1", name: "Agreement v2", text: V2 });
++  check("changed amount", by(v2, b.fee), "changed");
++  check("untouched clauses hold", [by(v2, b.notice), by(v2, b.records)], ["holds", "holds"]);
++  check("removed clause needs review", by(v2, b.reports), "review");
++  check("replacement quotes the new clause", v2.replacements.map(e => [e.source.document, e.content.includes("$75,000"), e.supersedes_entries]), [["doc_2", true, [b.fee]]]);
++  check("conclusions are followed two steps down", v2.disputed_conclusions.map(e => e.id), [b.cost, b.strategy]);
++  const s2 = contents(await b.call("bb_synthesis"));
++  check("synthesis drops the old fee and what rested on it", s2.some(c => c.includes("$50,000") || c.includes("$250,000")), false);
++  check("synthesis gives the new fee", s2.some(c => c.includes("$75,000")));
++  check("synthesis keeps what still holds", s2.includes("30 days notice") && s2.includes("Exit is quick"));
++  check("convergence is blocked", (await b.call("bb_convergence")).converged, false);
++
++  console.log("\nStale findings, then settling them");
++  const file = join(dir, ".blackboard", b.id, "state.json");
++  const before = readFileSync(file, "utf8");
++  const stale = await b.call("bb_stale_findings");
++  check("lists the stale findings", stale.findings.map(f => [f.entry_id, f.status]), [[b.fee, "superseded"], [b.reports, "disputed"]]);
++  check("shows both clauses", stale.findings[0].old_text.includes("$50,000") && stale.findings[0].new_text.includes("$75,000"));
++  check("names what replaced it", stale.findings[0].replaced_by, v2.replacements[0].id);
++  check("lists conclusions and their cause", stale.conclusions.map(c => [c.entry_id, c.rests_on]), [[b.cost, b.fee], [b.strategy, b.cost]]);
++  check("counts what is left", stale.unresolved, 3);
++  check("does not write to the board", readFileSync(file, "utf8") === before);
++  const signals = (await b.call("bb_get_state")).signals.map(s => s.id);
++  const fixes = await b.call("bb_add_entries", { entries: [
++    { type: "calculation", content: "Five years of agency fees cost $375,000", confidence: 0.9, supports_entries: [v2.replacements[0].id], supersedes_entries: [b.cost], addresses_signals: signals },
++    { type: "strategy", content: "Budget $375,000 for the Agent", confidence: 0.9, supersedes_entries: [b.strategy] },
++    { type: "observation", content: "No duty to deliver audited accounts", confidence: 0.9, source: { document: "doc_2" }, supersedes_entries: [b.reports] },
++  ] });
++  await b.call("bb_mark_read", { doc_id: "doc_2" });
++  const noQuote = fixes.created_entries[2].id;
++  const settled = await b.call("bb_stale_findings");
++  check("nothing left to settle", [settled.unresolved, settled.conclusions], [0, []]);
++  check("converged again", (await b.call("bb_convergence")).converged);
++
++  console.log("\nA third version, after a restart");
++  server.stop();
++  const again = start();
++  const call = (tool, args = {}) => again.call(tool, { blackboard_id: b.id, ...args });
++  check("the replaced version is refused", !!(await call("bb_add_document_version", { version_of: "doc_1", name: "v3", text: V3 })).error?.includes("doc_2"));
++  const v3 = await call("bb_add_document_version", { version_of: "doc_2", name: "Agreement v3", text: V3 });
++  check("a finding still citing v1 is checked against v3", by(v3, b.notice), "changed");
++  check("the v2 replacement holds in v3", by(v3, v2.replacements[0].id), "holds");
++  check("settled findings are not checked again", v3.checks.some(c => [b.fee, b.reports].includes(c.entry_id)), false);
++  check("its conclusion is disputed", v3.disputed_conclusions.map(e => e.id), [b.exit]);
++  check("doc_id narrows the report", (await call("bb_stale_findings", { doc_id: "doc_3" })).findings.map(f => f.entry_id).sort(), [noQuote, b.notice].sort());
++  check("a finding with no quote cannot be confirmed", by(v3, noQuote), "review");
++
++  console.log("\nOther cases");
++  const c = await board(again);
++  check("unknown document", (await c.call("bb_add_document_version", { version_of: "doc_9", name: "x", text: V2 })).error, "Document not found");
++  check("empty text", !!(await c.call("bb_add_document_version", { version_of: "doc_1", name: "x", text: " \n" })).error);
++  check("a refused call adds nothing", (await c.call("bb_get_state")).documents.length, 1);
++  const extra = (await c.call("bb_add_entries", { entries: [
++    obs("Paraphrased", "the fee looks high to us"),
++    { type: "analysis", content: "Fee is above market", confidence: 0.9, source: { document: "doc_1", evidence: "annual agency fee of $50,000" } },
++    { type: "analysis", content: "Rests on nothing here", confidence: 0.9 },
++    obs("Fee, cited by name", "annual agency fee of $50,000", { source: { document: "Agreement v1", evidence: "annual agency fee of $50,000" } }),
++  ] })).created_entries.map(e => e.id);
++  const euro = await c.call("bb_add_document_version", { version_of: "doc_1", name: "Agreement in euros", text: V1.replace("$50,000", "€50,000") });
++  check("same figure in another currency is a change", by(euro, c.fee), "changed");
++  check("a quote that is not in the old text cannot be confirmed", by(euro, extra[0]), "review");
++  const status = Object.fromEntries((await c.call("bb_get_state", { entry_status: "active,disputed,superseded" })).entries.map(e => [e.id, e.status]));
++  check("an analysis is disputed, not replaced by a quote", status[extra[1]], "disputed");
++  check("unrelated analysis is left alone", status[extra[2]], "active");
++  check("sources given by document name are checked", by(euro, extra[3]), "changed");
++
++  const d = await board(again);
++  const same = await d.call("bb_add_document_version", { version_of: "doc_1", name: "Reprint", text: V1 });
++  check("an identical reprint changes nothing", [same.checks.every(x => x.verdict === "holds"), same.replacements, same.disputed_conclusions], [true, [], []]);
++  await d.call("bb_add_entries", { entries: [{ type: "observation", content: "Fee was waived", supersedes_entries: [d.fee] }] });
++  check("also finds conclusions left behind by a manual supersede", (await d.call("bb_stale_findings")).conclusions.map(x => [x.entry_id, x.status]), [[d.cost, "active"], [d.strategy, "active"]]);
++
++  // supports_entries as documented: the evidence names the conclusion it supports.
++  const f = await again.call("bb_create", { task: "forward links" });
++  const fcall = (tool, args = {}) => again.call(tool, { blackboard_id: f.blackboard_id, ...args });
++  await fcall("bb_add_document", { name: "Agreement v1", text: V1 });
++  const goal = (await fcall("bb_add_entries", { entries: [{ type: "analysis", content: "The Agent is cheap", confidence: 0.9 }] })).created_entries[0].id;
++  await fcall("bb_add_entries", { entries: [obs("Fee", "annual agency fee of $50,000", { supports_entries: [goal] })] });
++  check("evidence naming its conclusion works too", (await fcall("bb_add_document_version", { version_of: "doc_1", name: "v2", text: V2 })).disputed_conclusions.map(e => e.id), [goal]);
++  again.stop();
++
++  console.log("\nText output");
++  const rich = start("rich");
++  const id = d.id;
++  const long = V1.replace("$50,000", "$50,000, payable in advance on the first business day of each calendar year to the account named by the Agent, or $60,000 if paid late");
++  const text = await rich.call("bb_add_document_version", { blackboard_id: id, version_of: "doc_2", name: "v3", text: long.replace("30 days", "45 days") });
++  check("clauses are not cut off", text.includes("giving 45 days written notice to the other party"));
++  check("stale findings render", (await rich.call("bb_stale_findings", { blackboard_id: id })).includes("old: Either party may end this agreement by giving 30 days"));
++  rich.stop();
++
++  console.log(`\n=== Results: ${pass} passed, ${fail} failed ===`);
++}
++
++main().catch(err => { console.error("Test error:", err); fail++; }).finally(() => {
++  rmSync(dir, { recursive: true, force: true });
++  process.exit(fail ? 1 : 0);
++});
+diff --git a/packages/blackboard-mcp/test/test_workflow.mjs b/packages/blackboard-mcp/test/test_workflow.mjs
+index 411e859..c2af138 100644
+--- a/packages/blackboard-mcp/test/test_workflow.mjs
++++ b/packages/blackboard-mcp/test/test_workflow.mjs
+@@ -61,7 +61,7 @@ async function main() {
+   ]);
+ 
+   const toolsList = findById(phase1, 2);
+-  check("tools/list returns 14 tools", toolsList?.result?.tools?.length === 14);
++  check("tools/list returns 16 tools", toolsList?.result?.tools?.length === 16);
+ 
+   const toolNames = (toolsList?.result?.tools || []).map(t => t.name);
+   check("has bb_create", toolNames.includes("bb_create"));
