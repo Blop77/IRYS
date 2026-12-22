@@ -10,7 +10,9 @@ It runs in the browser. Policy files are never uploaded, and the page's security
 
 ## Try it
 
-Needs Node 22.18 or later.
+**[Open StillCovered?](https://blop77.github.io/IRYS/)**. It starts with a labelled sample, and you can choose your own two PDFs.
+
+To run it yourself you need Node 22.18 or later.
 
 ```sh
 npm install
