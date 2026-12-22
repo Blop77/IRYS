@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StillCovered?</title>
+<meta name="description" content="Compare last year's health policy with this year's and see which answers no longer hold. Runs in your browser.">
+<!-- No request may leave this site, so an uploaded policy cannot be sent anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23ffc42e'/><path d='M8 7h16v18H8z' fill='%23fff'/><path d='M11 13h10M11 19h10' stroke='%23c81e3a' stroke-width='2.5'/></svg>">
+</head>
+<body>
+<header class="band hero">
+  <div class="wrap">
+    <p class="name">StillCovered?</p>
+    <div class="lead">
+      <h1 id="headline" aria-live="polite">Reading the two policies</h1>
+      <p id="summary"></p>
+    </div>
+    <div class="sheets" id="sheets"></div>
+    <form class="files" id="files">
+      <label class="file"><span>Last year's policy</span><strong id="old-name">Sample 2025</strong><input id="old-file" type="file" accept=".pdf,.txt"></label>
+      <label class="file"><span>This year's policy</span><strong id="new-name">Sample 2026</strong><input id="new-file" type="file" accept=".pdf,.txt"></label>
+      <button type="button" id="sample" hidden>Back to the sample</button>
+    </form>
+    <p class="note" id="note"></p>
+  </div>
+</header>
+<main id="main">
+  <section class="band"><div class="wrap">
+    <h2>What changed</h2>
+    <p class="sub" id="bill-note">Change these to match the person you are renewing for. The figures are an example, not a quote.</p>
+    <form class="bill" id="bill">
+      <label>Age<input id="age" name="age" type="number" inputmode="numeric" min="0" max="120"></label>
+      <label>Hospital bill (₹)<input id="total" name="total" type="number" inputmode="numeric" min="0" step="10000"></label>
+      <label>Sum insured (₹)<input id="sumInsured" name="sumInsured" type="number" inputmode="numeric" min="0" step="100000"></label>
+      <label>Room per day (₹)<input id="roomPerDay" name="roomPerDay" type="number" inputmode="numeric" min="0" step="500"></label>
+      <label>Days in hospital<input id="days" name="days" type="number" inputmode="numeric" min="0" max="365"></label>
+    </form>
+    <div id="changed"></div>
+  </div></section>
+  <section class="band tint" id="redo-band"><div class="wrap"><h2>Plans to work out again</h2><p class="sub">These were right last year. Each one relied on an answer that has changed.</p><div id="redo"></div></div></section>
+  <section class="band" id="review-band"><div class="wrap"><h2>Check these yourself</h2><p class="sub">We could not settle these from the text alone, so read both versions.</p><div id="review"></div></div></section>
+  <section class="band"><div class="wrap two">
+    <div><h2>Still true</h2><ul class="plain" id="holds"></ul><div id="added-box"><h2 class="next">New this year</h2><ul class="plain" id="added"></ul></div></div>
+    <div><h2>Ask the insurer</h2><ol id="questions"></ol><button type="button" id="copy">Copy questions</button></div>
+  </div></section>
+  <section class="band dark"><div class="wrap">
+    <h2>What an AI agent would have told you</h2>
+    <p class="sub">StillCovered? saves its answers on an Irys blackboard, the shared memory AI agents work from. On its own, Irys does not notice when a document is replaced by a newer version.</p>
+    <div class="scroll"><table><thead><tr><th>Same two policies</th><th>Irys on its own</th><th>With StillCovered?</th></tr></thead><tbody id="irys"></tbody></table></div>
+    <button type="button" id="download">Download the blackboard file</button>
+  </div></section>
+</main>
+<footer class="band"><div class="wrap">
+  <p><strong>This is not legal or insurance advice.</strong> It compares wording and can be wrong. Confirm every point with the insurer before you renew.</p>
+  <p>Your files are read in this browser tab and are never uploaded or saved.</p>
+</div></footer>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

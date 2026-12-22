@@ -1,0 +1,8 @@
+{
+  "name": "@stillcovered/core",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "exports": { ".": "./src/index.ts" },
+  "bin": { "stillcovered": "./src/cli.ts" }
+}

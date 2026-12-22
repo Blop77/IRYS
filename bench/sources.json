@@ -1,0 +1,37 @@
+[
+  {
+    "id": "star-red-carpet-v19-2024",
+    "split": "tuning",
+    "title": "Star Health, Senior Citizens Red Carpet, V.19 / 2024",
+    "url": "https://healthstatic.policybazaar.com/health-insurance/Insurer_Document/Star/updated%20docs/Policy%20Wordings/Senior-Citizens-Red-Carpet-Health-InsurancePolicy.pdf",
+    "sha256": "f16069133b2552bbb1ec936c29a37ca1b5e1cf53f7ee9899e156f24bdd443fbd"
+  },
+  {
+    "id": "star-red-carpet-v21-2025",
+    "split": "tuning",
+    "title": "Star Health, Senior Citizens Red Carpet, V.21 / 2025",
+    "url": "https://d28c6jni2fmamz.cloudfront.net/Policy_Senior_Citizens_Red_Carpet_Policy_V_21_dbce408d54.pdf",
+    "sha256": "7d0c3a29dd77a74fb3d597a766cb4f43c1913b57c86f3018d99e3153927df446"
+  },
+  {
+    "id": "star-assure-v2-2022",
+    "split": "held-out",
+    "title": "Star Health, Star Health Assure, V.2 / 2022",
+    "url": "https://www.idfcfirstbank.com/content/dam/idfcfirstbank/pdf/insurance/StarHealthAssureInsurancePolicy-Policy-wording.pdf",
+    "sha256": "44a366beccf7647968ba9c728dcf0f1d84fb843df330849116e8abd3c66ef71d"
+  },
+  {
+    "id": "hdfc-optima-restore-2024",
+    "split": "held-out",
+    "title": "HDFC ERGO, Optima Restore, 2024-25",
+    "url": "https://algatesinsurance.in/resources/policy-documents/hdfc-ergo/optima-restore-policy-wordings.pdf",
+    "sha256": "3e0a9acdbe0ec2a71b01bf39fec1514ef9ab8c440535a675319469f779afb156"
+  },
+  {
+    "id": "hdfc-optima-secure-2024",
+    "split": "held-out",
+    "title": "HDFC ERGO, Optima Secure, 2024-25",
+    "url": "https://healthstatic.policybazaar.com/health-insurance/Insurer_Document/HDFC/optima-secure-revision-pw%20(1).pdf",
+    "sha256": "fcbec2b87a2507cdff2f238d29dfc8b2783c8b1f7d4074ab8b16d3aaa09b58a6"
+  }
+]

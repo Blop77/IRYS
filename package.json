@@ -1,0 +1,28 @@
+{
+  "name": "stillcovered",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"packages/*/test/*.test.ts\"",
+    "bench": "node bench/run.ts",
+    "dev": "npm run dev -w @stillcovered/web",
+    "build": "npm run build -w @stillcovered/web"
+  },
+  "devDependencies": {
+    "@fontsource-variable/anek-latin": "^5.3.1",
+    "@iqidis/blackboard-mcp": "^0.2.4",
+    "@types/node": "^22.20.8",
+    "pdfjs-dist": "^4.10.38",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
+  }
+}

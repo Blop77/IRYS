@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.blackboard/
+.DS_Store
+*.log
+/data/raw/
+.env*
+bench/rows.json
