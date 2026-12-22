@@ -14,37 +14,50 @@
   <div class="wrap">
     <p class="name">StillCovered?</p>
     <div class="lead">
-      <h1 id="headline" aria-live="polite">Reading the two policies</h1>
+      <h1 id="headline" aria-live="polite">Did your parent's health cover change at renewal?</h1>
       <p id="summary"></p>
+      <form class="files" id="files">
+        <label class="file"><span>Last year's policy</span><strong id="old-name">Choose a PDF</strong><input id="old-file" type="file" accept=".pdf,.txt"></label>
+        <label class="file"><span>This year's policy</span><strong id="new-name">Choose a PDF</strong><input id="new-file" type="file" accept=".pdf,.txt"></label>
+      </form>
+      <p class="note" id="note"></p>
+      <button type="button" class="link" id="sample" hidden>Back to the sample</button>
     </div>
     <div class="sheets" id="sheets"></div>
-    <form class="files" id="files">
-      <label class="file"><span>Last year's policy</span><strong id="old-name">Sample 2025</strong><input id="old-file" type="file" accept=".pdf,.txt"></label>
-      <label class="file"><span>This year's policy</span><strong id="new-name">Sample 2026</strong><input id="new-file" type="file" accept=".pdf,.txt"></label>
-      <button type="button" id="sample" hidden>Back to the sample</button>
-    </form>
-    <p class="note" id="note"></p>
   </div>
 </header>
 <main id="main">
-  <section class="band"><div class="wrap">
+  <section class="band verdict"><div class="wrap">
+    <div id="sample-result"><h2 id="verdict"></h2><p class="sub">This is a sample. Both policies were written for this demo, and no insurer sells them.</p></div>
+    <nav class="counts" id="counts" aria-label="Results"></nav>
+  </div></section>
+  <section class="band" id="changed-band"><div class="wrap">
     <h2>What changed</h2>
-    <p class="sub" id="bill-note">Change these to match the person you are renewing for. The figures are an example, not a quote.</p>
-    <form class="bill" id="bill">
-      <label>Age<input id="age" name="age" type="number" inputmode="numeric" min="0" max="120"></label>
-      <label>Hospital bill (₹)<input id="total" name="total" type="number" inputmode="numeric" min="0" step="10000"></label>
-      <label>Sum insured (₹)<input id="sumInsured" name="sumInsured" type="number" inputmode="numeric" min="0" step="100000"></label>
-      <label>Room per day (₹)<input id="roomPerDay" name="roomPerDay" type="number" inputmode="numeric" min="0" step="500"></label>
-      <label>Days in hospital<input id="days" name="days" type="number" inputmode="numeric" min="0" max="365"></label>
-    </form>
-    <div id="changed"></div>
+    <div class="split" id="split">
+      <div id="changed"></div>
+      <aside class="bill" id="bill-box">
+        <p class="total" id="total-line" aria-live="polite"></p>
+        <p class="why" id="overlap">The amounts overlap, so the total is less than their sum.</p>
+        <form id="bill">
+          <p class="why">An example, not a quote. Change it to match the person you are renewing for.</p>
+          <label>Age<input id="age" name="age" inputmode="numeric" autocomplete="off"></label>
+          <label>Hospital bill (₹)<input id="total" name="total" inputmode="numeric" autocomplete="off"></label>
+          <label>Sum insured (₹)<input id="sumInsured" name="sumInsured" inputmode="numeric" autocomplete="off"></label>
+          <label>Room per day (₹)<input id="roomPerDay" name="roomPerDay" inputmode="numeric" autocomplete="off"></label>
+          <label>Days in hospital<input id="days" name="days" inputmode="numeric" autocomplete="off"></label>
+        </form>
+      </aside>
+    </div>
   </div></section>
-  <section class="band tint" id="redo-band"><div class="wrap"><h2>Plans to work out again</h2><p class="sub">These were right last year. Each one relied on an answer that has changed.</p><div id="redo"></div></div></section>
   <section class="band" id="review-band"><div class="wrap"><h2>Check these yourself</h2><p class="sub">We could not settle these from the text alone, so read both versions.</p><div id="review"></div></div></section>
-  <section class="band"><div class="wrap two">
-    <div><h2>Still true</h2><ul class="plain" id="holds"></ul><div id="added-box"><h2 class="next">Only found this year</h2><p class="sub">We found no clear answer on these in last year's policy. They may be new, only worded differently, or in a table we do not read.</p><ul class="plain" id="added"></ul></div><div id="missing-box"><h2 class="next">No clear answer found</h2><p class="sub">We could not find these in either policy. That does not mean you are covered, or that you are not. Look for them yourself or ask the insurer.</p><p id="missing"></p></div></div>
-    <div><h2>Ask the insurer</h2><ol id="questions"></ol><button type="button" id="copy">Copy questions</button></div>
+  <section class="band tint" id="redo-band"><div class="wrap side"><div><h2>Plans to work out again</h2><p class="sub">These were right last year. Each one relied on an answer that has changed.</p></div><div id="redo"></div></div></section>
+  <section class="band ask" id="ask-band"><div class="wrap side">
+    <div><h2>Ask the insurer before you renew</h2><div class="actions"><button type="button" id="copy">Copy questions</button><button type="button" id="share" hidden>Share</button></div></div>
+    <ol id="questions"></ol>
   </div></section>
+  <section class="band" id="holds-band"><div class="wrap"><h2>Still true</h2><ul class="answers" id="holds"></ul></div></section>
+  <section class="band" id="added-band"><div class="wrap"><h2>Only found this year</h2><p class="sub">We found no clear answer on these in last year's policy. They may be new, only worded differently, or in a table we do not read.</p><ul class="answers" id="added"></ul></div></section>
+  <section class="band" id="missing-band"><div class="wrap"><h2>No clear answer found</h2><p class="sub">We could not find these in either policy. That does not mean you are covered, or that you are not. Look for them yourself or ask the insurer.</p><ul class="names" id="missing"></ul></div></section>
   <section class="band dark"><div class="wrap">
     <h2>What an AI agent would have told you</h2>
     <p class="sub">StillCovered? saves its answers on Irys's open-source blackboard, a shared memory for AI agents. On its own, version 0.2.4 of the blackboard does not notice when a document is replaced by a newer one. We have not tested the Irys app.</p>
@@ -54,7 +67,7 @@
 </main>
 <footer class="band"><div class="wrap">
   <p><strong>This is not legal or insurance advice.</strong> It compares wording and can be wrong. Confirm every point with the insurer before you renew.</p>
-  <p>Your files are read in this browser tab and are never uploaded or saved.</p>
+  <p>Your files are read in this browser tab and are never uploaded or saved. <a href="https://github.com/Blop77/IRYS">Code and test results</a></p>
 </div></footer>
 <script type="module" src="/src/main.ts"></script>
 </body>

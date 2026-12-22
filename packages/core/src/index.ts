@@ -8,3 +8,4 @@ export * from "./renew.ts";
 export * from "./text.ts";
 export * from "./topics.ts";
 export * from "./version.ts";
+export * from "./words.ts";

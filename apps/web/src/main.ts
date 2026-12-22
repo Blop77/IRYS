@@ -3,8 +3,8 @@ import "./style.css";
 import { GlobalWorkerOptions, getDocument } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import {
-  EXAMPLE_BILL, applyNewVersion, convergence, createBoard, detectVersionOf, mustInclude, pdfToText, rupees, savePolicy,
-  type Bill, type Blackboard, type CheckedFinding, type Clause, type PdfDocument, type VersionLink,
+  EXAMPLE_BILL, applyNewVersion, convergence, createBoard, detectVersionOf, diffWords, mustInclude, pdfToText, rupees, savePolicy,
+  type Bill, type Blackboard, type CheckedFinding, type Part, type PdfDocument, type VersionLink,
 } from "@stillcovered/core";
 import sampleOld from "../../../data/synthetic/parivar-care-2025.txt?raw";
 import sampleNew from "../../../data/synthetic/parivar-care-2026.txt?raw";
@@ -40,18 +40,44 @@ async function read(file: File): Promise<Policy> {
   return { name: file.name, text };
 }
 
-function clause(title: string, c: Clause | null, empty: string): HTMLElement {
-  return h("div", { class: "clause" }, h("b", {}, title + (c?.page ? `, page ${c.page}` : "")), h("p", {}, c ? short(c.text, 420) : empty));
+/** Long stretches that did not change are shortened, so the words that did are easy to find. */
+function trimmed(parts: Part[]): Part[] {
+  return parts.map((p, i) => {
+    if (!p.same || p.text.length < 260) return p;
+    const start = i === 0 ? "" : `${short(p.text, 90)} `;
+    const end = i === parts.length - 1 ? "" : p.text.slice(p.text.indexOf(" ", p.text.length - 90));
+    return { same: true, text: `${start}${end ? `…${end}` : ""}` };
+  });
+}
+const marked = (parts: Part[], tag: "del" | "ins") => parts.map((p) => (p.same ? p.text : h(tag, {}, p.text)));
+
+function clauses(f: CheckedFinding): HTMLElement {
+  const box = h("div", { class: "clauses" });
+  const d = f.new && diffWords(f.old.text, f.new.text);
+  const mark = d && d.alike >= 0.4;
+  const before: Part[] = mark ? d.before : [{ text: f.old.text, same: true }];
+  const after: Part[] = mark ? d.after : [{ text: f.new?.text ?? "We found nothing on this subject.", same: true }];
+  const page = (c: { page: number | null } | null) => (c?.page ? `, page ${c.page}` : "");
+  const draw = (cut: (p: Part[]) => Part[]) => box.replaceChildren(
+    h("div", { class: "clause" }, h("b", {}, `Last year${page(f.old)}`), h("p", {}, ...marked(cut(before), "del"))),
+    h("div", { class: "clause now" }, h("b", {}, `This year${page(f.new)}`), h("p", {}, ...marked(cut(after), "ins"))));
+  const cut = (p: Part[]) => (mark ? trimmed(p) : p.map((x) => ({ ...x, text: short(x.text, 420) })));
+  draw(cut);
+  if ([before, after].some((p) => cut(p).some((x, i) => x.text !== p[i]!.text))) {
+    const more = h("button", { type: "button", class: "link" }, "Show the full clauses");
+    more.addEventListener("click", () => draw((p) => p));
+    box.append(more);
+  }
+  return box;
 }
 
 function item(f: CheckedFinding): HTMLElement {
   const extra = f.impact && f.impact.after - f.impact.before;
   const cost = f.impact && extra
-    ? h("div", { class: "cost" }, h("strong", {}, `${rupees(f.impact.before)} → ${rupees(f.impact.after)}`), h("span", {}, "you pay, on this example"))
+    ? h("p", { class: "cost" }, h("span", {}, "You pay "), `${rupees(f.impact.before)} → ${rupees(f.impact.after)}`)
     : null;
   return h("article", { class: "item" },
-    h("header", {}, h("div", {}, h("h3", {}, f.topic?.question ?? f.entry.label), h("p", {}, f.entry.label)), cost),
-    clause("Last year", f.old, ""), clause("This year", f.new, "We found nothing on this subject."),
+    h("header", {}, h("h3", {}, f.topic?.question ?? f.entry.label), cost), clauses(f),
     h("p", { class: "why" }, f.impact && extra ? f.impact.working : f.reason));
 }
 
@@ -76,23 +102,34 @@ function show(link: VersionLink | null) {
     return;
   }
   $("main").hidden = false;
-  $("headline").textContent = changed.length
+  const verdict = changed.length
     ? `${count(changed.length, "answer", "answers")} from last year ${changed.length === 1 ? "is" : "are"} now wrong`
     : review.length ? `Nothing clearly changed, but ${count(review.length, "point needs", "points need")} a look` : "Everything we checked still holds";
-  $("summary").textContent = [
-    extra > 0 ? `On the example bill, your family would pay ${rupees(extra)} more.` : extra < 0 ? `On the example bill, your family would pay ${rupees(-extra)} less.` : "",
-    `${count(holds.length, "other answer still holds", "other answers still hold")}${changed.length && review.length ? `, and ${count(review.length, "needs", "need")} checking` : ""}.`,
-  ].join(" ").trim();
+  const money = extra > 0 ? `On the example bill, your family would pay ${rupees(extra)} more.` : extra < 0 ? `On the example bill, your family would pay ${rupees(-extra)} less.` : "";
+  $("sample-result").hidden = !isSample();
+  $("verdict").textContent = verdict;
+  $("headline").textContent = isSample() ? "Did your parent's health cover change at renewal?" : verdict;
+  $("summary").textContent = isSample()
+    ? "Add last year's policy and this year's. You'll see which answers no longer hold, what that could cost, and what to ask the insurer."
+    : [money, `${count(holds.length, "other answer still holds", "other answers still hold")}${changed.length && review.length ? `, and ${count(review.length, "needs", "need")} checking` : ""}.`].join(" ").trim();
+  const jump = (id: string, n: number, label: string, kind = "") => (n ? [h("a", { href: `#${id}`, class: kind }, h("strong", {}, String(n)), ` ${label}`)] : []);
+  $("counts").replaceChildren(
+    ...jump("changed-band", changed.length, "now wrong", "bad"), ...jump("review-band", review.length, "to check"), ...jump("holds-band", holds.length, "still true"),
+    ...jump("added-band", report.additions.length, "only found this year"), ...jump("missing-band", report.missing.length, "with no clear answer"));
   const top = changed[0] ?? review[0] ?? holds[0]!;
   $("sheets").replaceChildren(
     sheet("Last year", top.old.text, top.verdict === "changed"), sheet("This year", top.new?.text ?? "Nothing on this subject", false));
   $("note").textContent = isSample()
-    ? "These are sample policies written for this demo. No insurer sells this product. Choose your own two PDFs to compare them."
+    ? "Your files are read in your browser and never uploaded."
     : `Compared as two versions of one policy. ${link ? `${link.reason}.` : "You chose to compare them anyway."}`;
 
-  const priced = report.extraCost !== null;
-  $("bill").hidden = $("bill-note").hidden = !priced;
-  $("changed").replaceChildren(...(changed.length ? changed.map(item) : [h("p", {}, "No answer we could read has changed.")]));
+  $("bill-box").hidden = report.extraCost === null;
+  $("split").classList.toggle("alone", report.extraCost === null);
+  $("total-line").replaceChildren(...(extra ? [h("strong", {}, rupees(Math.abs(extra))), extra < 0 ? " less from your pocket" : " more from your pocket"] : ["No extra cost on this example bill."]));
+  const sum = changed.reduce((n, f) => n + (f.impact ? f.impact.after - f.impact.before : 0), 0);
+  $("overlap").hidden = !(extra > 0 && sum > extra);
+  $("changed-band").hidden = !changed.length;
+  $("changed").replaceChildren(...changed.map(item));
   $("redo-band").hidden = !report.conclusions.length;
   $("redo").replaceChildren(...report.conclusions.map((c) => {
     const because = board.entries.find((e) => e.id === c.because);
@@ -100,25 +137,34 @@ function show(link: VersionLink | null) {
   }));
   $("review-band").hidden = !review.length;
   $("review").replaceChildren(...review.map(item));
-  const line = (label: string, note: string, c: string) => h("li", {}, h("details", {}, h("summary", {}, label, note ? h("small", {}, ` ${note}`) : null), h("p", {}, short(c, 500))));
-  $("holds").replaceChildren(
-    ...holds.map((f) => line(f.entry.label, f.seeTable ? "amounts are in a table we did not compare" : f.verdict === "reworded" ? "reworded, same terms" : "", (f.new ?? f.old).text)));
-  $("added-box").hidden = !report.additions.length;
-  $("added").replaceChildren(...report.additions.map((a) => line(a.topic.label, "", a.clause)));
-  $("missing-box").hidden = !report.missing.length;
-  $("missing").textContent = report.missing.map((t) => t.label).join(", ");
+  const answer = (label: string, note: string, text: string) => {
+    const p = h("p", {}, short(text, 190));
+    if (p.textContent !== text) {
+      const more = h("button", { type: "button", class: "link" }, "Show all");
+      more.addEventListener("click", () => p.replaceChildren(text));
+      p.append(" ", more);
+    }
+    return h("li", {}, h("div", {}, h("h3", {}, label), note ? h("small", {}, note) : null), p);
+  };
+  $("holds-band").hidden = !holds.length;
+  $("holds").replaceChildren(...holds.map((f) => answer(f.entry.label, f.seeTable ? "Amounts are in a table we did not compare" : f.verdict === "reworded" ? "Reworded, same terms" : "", (f.new ?? f.old).text)));
+  $("added-band").hidden = !report.additions.length;
+  $("added").replaceChildren(...report.additions.map((a) => answer(a.topic.label, "", a.clause)));
+  $("missing-band").hidden = !report.missing.length;
+  $("missing").replaceChildren(...report.missing.map((t) => h("li", {}, t.label)));
+  $("ask-band").hidden = !report.questions.length;
   $("questions").replaceChildren(...report.questions.map((q) => h("li", {}, q)));
-  $("questions").parentElement!.hidden = !report.questions.length;
 
   // What the board would look like if the second policy were simply added, as the Irys blackboard does today.
   const plain = createBoard("", "plain");
   savePolicy(plain, old.name, old.text, bill);
   const was = convergence(plain);
   const now = convergence(board);
+  const open = board.entries.filter((e) => e.status === "disputed").length;
   const first = changed[0] ?? review[0];
   const current = first && mustInclude(board).find((e) => e.id === first.replacement?.id);
   const rows: Array<[string, string, string]> = [
-    ["Ready to answer?", was.converged ? "Yes, converged" : "No", now.converged ? "Yes, converged" : `No: ${now.blockers.join(", ")}`],
+    ["Says it is finished?", was.converged ? "Yes" : "No", now.converged ? "Yes" : `No, ${count(open, "point still needs", "points still need")} a person`],
     ["Last year's answers it would still give", `${changed.length} wrong${review.length ? `, ${review.length} unconfirmed` : ""}`, "None of these"],
   ];
   if (first) rows.push([`Its answer on ${first.entry.label.toLowerCase()}`, short(first.old.text, 140), current ? short(current.content, 160) : "Held back until someone checks it"]);
@@ -126,8 +172,8 @@ function show(link: VersionLink | null) {
 }
 
 function compare(force = false) {
-  $("old-name").textContent = old.name;
-  $("new-name").textContent = next?.name ?? "Not chosen yet";
+  $("old-name").textContent = isSample() ? "Choose a PDF" : old.name;
+  $("new-name").textContent = isSample() || !next ? "Choose a PDF" : next.name;
   $("sample").hidden = isSample();
   if (!next) {
     $("headline").textContent = "Now add this year's policy";
@@ -172,7 +218,7 @@ async function choose(which: "old" | "new", file: File | undefined) {
 }
 
 function askForOld() {
-  $("old-name").textContent = "Not chosen yet";
+  $("old-name").textContent = "Choose a PDF";
   $("headline").textContent = "Now add last year's policy";
   $("summary").textContent = "It may be in your email from when the policy was bought or last renewed.";
   $("sheets").replaceChildren();
@@ -191,16 +237,22 @@ for (const which of ["old", "new"] as const) {
 $("sample").addEventListener("click", () => { old = SAMPLE.old; next = SAMPLE.new; compare(); });
 
 const form = $<HTMLFormElement>("bill");
-for (const [k, v] of Object.entries(bill)) $<HTMLInputElement>(k).value = String(v);
+const digits = (s: string) => Number(s.replace(/[^\d.]/g, "")) || 0;
+const tidy = () => { for (const [k, v] of Object.entries(bill)) $<HTMLInputElement>(k).value = v.toLocaleString("en-IN"); };
+tidy();
+form.addEventListener("change", tidy);
 form.addEventListener("submit", (e) => e.preventDefault());
 form.addEventListener("input", () => {
-  const read = (k: keyof Bill) => Math.max(0, Number($<HTMLInputElement>(k).value) || 0);
+  const read = (k: keyof Bill) => digits($<HTMLInputElement>(k).value);
   bill = { age: read("age"), total: read("total"), sumInsured: read("sumInsured"), roomPerDay: read("roomPerDay"), days: read("days") };
   compare(true);
 });
 
+const questionText = () => [...$("questions").children].map((li, i) => `${i + 1}. ${li.textContent}`).join("\n");
+$("share").hidden = !navigator.share;
+$("share").addEventListener("click", () => { navigator.share({ title: "Questions for the insurer", text: questionText() }).catch(() => {}); });
 $("copy").addEventListener("click", async () => {
-  const text = [...$("questions").children].map((li, i) => `${i + 1}. ${li.textContent}`).join("\n");
+  const text = questionText();
   try { await navigator.clipboard.writeText(text); $("copy").textContent = "Copied"; } catch { $("copy").textContent = "Select the text to copy it"; }
   setTimeout(() => { $("copy").textContent = "Copy questions"; }, 2000);
 });
