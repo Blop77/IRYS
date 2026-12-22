@@ -129,8 +129,10 @@ const plain = (text: string): string => text.replace(/\s?[\u2010-\u2014]\s?/g, "
 const TABLE_BELOW = /\b(limited|subject|up\s?to)\b.{0,80}\btable\b.{0,20}\bbelow\W*$/i;
 /** PDF text can put a few rows of figures between a table's introduction and its heading. */
 const isHeaderFor = (topic: Topic, text: string): boolean => /sum insured/i.test(text) && topic.find.test(text);
-/** A row of a benefits table or summary: the same phrases repeated, or references such as "B(12)". */
-function isRow(text: string): boolean {
+/** With no verb, repeated text is a table row. Each value belongs to a different plan, so it cannot be read or compared as a clause. */
+const VERB = /\b(is|are|shall|will|may|must|has|have|provides?|applies|to be)\b/i;
+/** Likely a row of a benefits table or summary: the same phrases repeated, or references such as "B(12)". */
+function repeats(text: string): boolean {
   if (/^[A-Z]\(\d+/.test(text) || (text.match(/\b[A-Z]\(\d+/g)?.length ?? 0) >= 2) return true;
   const words = text.toLowerCase().match(/[\p{L}\d%]+/gu) ?? [];
   const pairs = words.slice(1).map((w, i) => `${words[i]} ${w}`);
@@ -151,7 +153,7 @@ export function findClause(doc: ParsedDoc, topic: Topic): Finding | null {
     // "... is limited to the amount in the table below", where the subject is a column of that table
     if (at < 0 && TABLE_BELOW.test(text) && doc.segments.slice(i + 1, i + 9).some((s) => isHeaderFor(topic, plain(sliceText(doc, s))))) at = 0;
     if (at < 0 || !topic.answer.test(text) || topic.not?.test(text)) continue;
-    if (DEFINITION.test(text) || NOT_A_TERM.test(text)) continue;
+    if (DEFINITION.test(text) || NOT_A_TERM.test(text) || (repeats(text) && !VERB.test(text))) continue;
     const facts = factsOf(doc.tokens.slice(seg.from, seg.to));
     // A bare "#15000" is an amount whose currency is in a column heading. A bare "#3" could be anything.
     const hard = [...facts.values].filter((v) => !/^#[\d.]{1,3}$/.test(v)).length;
@@ -163,7 +165,7 @@ export function findClause(doc: ParsedDoc, topic: Topic): Finding | null {
     if (/\b(payable|excluded|covered|subject to|limited|reimburse|indemnify|will (pay|cover|provide|add)|shall|not apply|up\s?to)\b/i.test(text)) score += 2;
     if (topic.weak?.test(text)) score -= 4;
     if (CONDITIONAL.test(text)) score -= 3;
-    if (isRow(text)) score -= 4;
+    if (repeats(text)) score -= 4;
     if (/\bUIN\b/.test(text)) score -= 2; // a page header ran into the clause
     if (/^[^a-z]*$/.test(text)) score -= 3; // a heading in capitals
     if (!best || score > best.score) best = { f: { topic, clause, page: pageOf(doc, seg), seg }, score };

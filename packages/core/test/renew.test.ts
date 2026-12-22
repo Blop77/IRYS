@@ -77,6 +77,7 @@ const cases: Array<[string, string, string, Verdict]> = [
   ["covered becomes not covered", "Expenses for home nursing after discharge are covered.", "Expenses for home nursing after discharge are not covered.", "changed"],
   ["lakh and digits are the same amount", "Transplant cover is limited to Rs. 5 lakh per year.", "Transplant cover is limited to Rs. 5,00,000/- per year.", "holds"],
   ["a second not is added", "Illness in the first 30 days is excluded except accidents, provided the same are covered.", "Illness in the first 30 days is excluded except accidents, provided the same are not covered.", "changed"],
+  ["the unit is cut off after the same figure", "Medicines are covered for up to 180 days after discharge from the hospital.", "Medicines are covered after discharge from the hospital for up to 180", "review"],
   ["clause removed", "Expenses for home nursing after discharge are covered.", "Ambulance charges are payable up to Rs. 2,000.", "review"],
 ];
 for (const [name, a, b, want] of cases) {

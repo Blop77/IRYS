@@ -40,3 +40,22 @@ Versions of one product linked: 26 of 26. Different products wrongly linked: 0 o
 | national-senior-1920 > national-senior-2425 | restore | unchanged | changed | reworded |  |
 | national-senior-1920 > national-senior-2425 | notice | outdated | changed | changed | three months' notice dropped |
 | national-senior-1920 > national-senior-2425 | grace | unchanged | review | review |  |
+
+### With the clauses today's finder picks
+
+The finder was tuned on these policies, so this is a check for mistakes, not a fair test.
+
+| System | Outdated answers caught | False alarms |
+|---|---|---|
+| StillCovered, now | 17 of 18 (94.4%) | 4 of 66 (6.1%) |
+| Exact quote search | 18 of 18 (100.0%) | 28 of 66 (42.4%) |
+
+6 more could be argued either way.
+
+| Policy | Answer | Judged | Now | What changed |
+|---|---|---|---|---|
+| hdfc-restore-2425 > hdfc-restore-2526 | posthosp | unchanged | review |  |
+| niva-reassure-2223 > niva-reassure-2526 | ambulance | outdated | reworded | limit moved from base sum insured to sum insured |
+| star-optima-2425 > star-optima-2526 | cataract | unchanged | review |  |
+| national-senior-1920 > national-senior-2425 | ped | unchanged | review |  |
+| national-senior-1920 > national-senior-2425 | grace | unchanged | review |  |

@@ -208,8 +208,12 @@ export class Matcher {
   private compare(a: Token[], b: Token[], strict = false) {
     const fa: Facts = factsOf(a);
     const fb: Facts = factsOf(b);
-    const removed = minus(fa.values, fb.values);
-    const added = minus(fb.values, fa.values);
+    // "180 days" against a clause cut off at "180": the figure is the same, but someone has to look.
+    const gone = minus(fa.values, fb.values);
+    const come = minus(fb.values, fa.values);
+    const cut = gone.filter((v) => /^\d/.test(v) && come.includes(`#${parseFloat(v)}`));
+    const removed = gone.filter((v) => !cut.includes(v));
+    const added = come.filter((v) => !cut.some((c) => v === `#${parseFloat(c)}`));
     const scopeGone = minus(fa.scope, fb.scope);
     const scopeNew = minus(fb.scope, fa.scope);
     const negationChanged = strict ? fa.negations !== fb.negations : fa.negations > 0 !== fb.negations > 0;
@@ -217,6 +221,7 @@ export class Matcher {
     const why = [
       removed.length && `no longer says ${removed.map(showFact).join(", ")}`,
       added.length && `now says ${added.map(showFact).join(", ")}`,
+      cut.length && `says ${cut.map((v) => `“${parseFloat(v)}” where it said “${v}”`).join(", ")}`,
       negationChanged && (fb.negations > fa.negations ? "now contains a “not” or “no”" : "a “not” or “no” is gone"),
       scopeGone.length && `“${scopeGone.join("”, “")}” is gone`,
       scopeNew.length && `“${scopeNew.join("”, “")}” is new`,

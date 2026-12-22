@@ -59,6 +59,7 @@ Searching for the quote misses nothing, because any change in wording trips it. 
 - At least 8 of the 83 saved clauses did not really answer their question, such as a list of non-covered items saved under room rent. That led to the new clause finder below. This table still uses the clauses that were judged.
 - **The judging was done by an AI assistant (Claude), which also helped write the code.** It has not been checked by an insurance expert. Every judgement and its reason is in [bench/revisions.json](bench/revisions.json).
 - Fixes made after the first run removed one false alarm and corrected how versions are linked. The first-run numbers above do not include them. See [bench/revisions.md](bench/revisions.md).
+- With the clauses today's finder picks from the same policies, it catches 17 of 18 outdated answers with 4 false alarms in 66. Exact quote search catches all 18 with 28 false alarms. The finder was tuned on these policies, so this is a check for mistakes, not a fair test.
 
 `npm run bench:real` downloads the policies and repeats the comparison. Some are copies hosted by brokers. The UIN in each file identifies the version.
 

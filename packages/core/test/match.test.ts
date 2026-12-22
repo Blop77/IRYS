@@ -67,6 +67,9 @@ test("a clause is saved only when it answers the question", () => {
   // "downloading" is not a loading, and a definition or a list heading is not a room limit.
   assert.equal(pick("loading", "Earn up to 30% discount at renewal by downloading the mobile app, whether or not you claim.\n"), null);
   assert.equal(pick("room", "The expenses that are not covered or subsumed into room charges are placed as Annexure I.\n"), null);
+  // A table row gives one value per plan. A sentence that repeats itself is still a clause.
+  assert.equal(pick("room", "1.1 Room Rent At Actuals At Actuals At Actuals At Actuals At Actuals\n"), null);
+  assert.match(pick("room", "Room rent limit shall be 'At Actuals' unless otherwise specified in the Policy Schedule.\n")!, /unless/);
   // The rule beats its exception, and road beats air.
   assert.match(pick("copay", "Co-payment will not apply to health check-up benefits.\n\nThis policy is subject to co-payment of 20% of each claim amount.\n")!, /20%/);
   assert.match(pick("copay", "No co-payment applies to any claim under this policy.\n")!, /No co-payment/);
